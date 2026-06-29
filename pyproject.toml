@@ -1,0 +1,12 @@
+[project]
+name = "polymarket-bot"
+version = "0.1.0"
+description = "Dry-run Polymarket CLOB v2 strategy arena and dashboard"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["src/polybot"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"

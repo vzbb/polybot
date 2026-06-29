@@ -1,0 +1,803 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Polybot Arena</title>
+<style>
+:root {
+  --bg0: #070806;
+  --bg1: #10130c;
+  --panel: rgba(21, 28, 17, 0.86);
+  --panel2: rgba(13, 18, 12, 0.94);
+  --line: rgba(177, 255, 85, 0.16);
+  --line2: rgba(255, 255, 255, 0.08);
+  --text: #ecf7d7;
+  --muted: #7e8b71;
+  --green: #b7ff51;
+  --green2: #49d17d;
+  --red: #ff4e64;
+  --orange: #ffb84d;
+  --blue: #5bc8ff;
+  --violet: #b58cff;
+  --shadow: 0 24px 80px rgba(0, 0, 0, 0.42);
+  --font: "Berkeley Mono", "JetBrains Mono", "IBM Plex Mono", "SFMono-Regular", monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  color: var(--text);
+  font-family: var(--font);
+  background:
+    radial-gradient(circle at 12% 8%, rgba(183, 255, 81, 0.17), transparent 26rem),
+    radial-gradient(circle at 88% 5%, rgba(91, 200, 255, 0.12), transparent 24rem),
+    radial-gradient(circle at 55% 98%, rgba(255, 78, 100, 0.10), transparent 25rem),
+    linear-gradient(145deg, var(--bg0), var(--bg1) 54%, #080b08);
+  font-size: 12px;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255,255,255,0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px);
+  background-size: 34px 34px;
+  mask-image: linear-gradient(180deg, rgba(0,0,0,0.7), transparent 80%);
+}
+
+.app {
+  width: min(1760px, calc(100vw - 24px));
+  margin: 0 auto;
+  padding: 14px 0 24px;
+  position: relative;
+  z-index: 1;
+}
+
+.topbar {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) auto;
+  gap: 12px;
+  align-items: stretch;
+  margin-bottom: 12px;
+}
+.brand, .status-rack, .panel {
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(22,30,18,0.9), rgba(9,13,8,0.92));
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(12px);
+}
+.brand {
+  padding: 14px 16px;
+  border-radius: 18px;
+}
+.kicker {
+  color: var(--green);
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  font-size: 10px;
+}
+h1 {
+  margin: 4px 0 0;
+  font-size: clamp(28px, 3.7vw, 58px);
+  letter-spacing: -0.08em;
+  line-height: 0.9;
+}
+.subtitle {
+  margin-top: 8px;
+  color: var(--muted);
+  max-width: 88ch;
+}
+.status-rack {
+  min-width: 390px;
+  border-radius: 18px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+.status-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(255,255,255,0.035);
+  border: 1px solid var(--line2);
+}
+.label { color: var(--muted); text-transform: uppercase; letter-spacing: 0.12em; font-size: 9px; }
+.value { color: var(--text); font-weight: 800; }
+.badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  text-transform: uppercase;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.badge.live { color: var(--green); border-color: rgba(183,255,81,0.45); background: rgba(183,255,81,0.09); }
+.badge.dead { color: var(--red); border-color: rgba(255,78,100,0.45); background: rgba(255,78,100,0.09); }
+.badge.warn { color: var(--orange); border-color: rgba(255,184,77,0.45); background: rgba(255,184,77,0.09); }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; }
+button {
+  border: 1px solid var(--line);
+  background: rgba(183,255,81,0.08);
+  color: var(--text);
+  padding: 8px 11px;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+button:hover { border-color: var(--green); background: rgba(183,255,81,0.16); }
+button.primary { color: #071006; background: var(--green); border-color: var(--green); font-weight: 900; }
+button.danger { color: var(--red); border-color: rgba(255,78,100,0.5); background: rgba(255,78,100,0.08); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 12px;
+}
+.panel {
+  border-radius: 18px;
+  overflow: hidden;
+}
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line2);
+  background: rgba(255,255,255,0.035);
+}
+.panel-title {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 10px;
+  color: var(--green);
+}
+.panel-body { padding: 12px; }
+
+.span-12 { grid-column: span 12; }
+.span-8 { grid-column: span 8; }
+.span-6 { grid-column: span 6; }
+.span-4 { grid-column: span 4; }
+
+.metric-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+.metric {
+  min-height: 92px;
+  padding: 11px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.018));
+  border: 1px solid var(--line2);
+  position: relative;
+  overflow: hidden;
+}
+.metric::after {
+  content: "";
+  position: absolute;
+  inset: auto -20% -55% -20%;
+  height: 70%;
+  background: radial-gradient(circle, rgba(183,255,81,0.10), transparent 65%);
+}
+.metric .big {
+  position: relative;
+  z-index: 1;
+  margin-top: 6px;
+  font-size: clamp(18px, 2vw, 31px);
+  font-weight: 900;
+  letter-spacing: -0.06em;
+}
+.metric .sub {
+  position: relative;
+  z-index: 1;
+  color: var(--muted);
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.positive { color: var(--green); }
+.negative { color: var(--red); }
+.neutral { color: var(--orange); }
+.blue { color: var(--blue); }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #11170f;
+  color: var(--muted);
+  text-align: left;
+  padding: 8px 7px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 9px;
+}
+td {
+  padding: 7px;
+  border-bottom: 1px solid rgba(255,255,255,0.055);
+  vertical-align: middle;
+}
+tr:hover td { background: rgba(183,255,81,0.035); }
+.table-wrap { max-height: 590px; overflow: auto; }
+.rank {
+  width: 24px;
+  height: 24px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9px;
+  background: rgba(255,255,255,0.05);
+  color: var(--muted);
+}
+.bot-name { font-weight: 900; color: var(--text); }
+.bot-sub { color: var(--muted); margin-top: 2px; font-size: 10px; }
+.bar {
+  height: 7px;
+  margin-top: 5px;
+  border-radius: 999px;
+  background: rgba(255,255,255,0.07);
+  overflow: hidden;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--green), var(--green2));
+}
+.bar > span.bad { background: linear-gradient(90deg, var(--red), var(--orange)); }
+.knobs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+.knob {
+  border: 1px solid var(--line2);
+  border-radius: 9px;
+  padding: 4px 5px;
+  background: rgba(255,255,255,0.03);
+}
+.knob b { display: block; font-size: 10px; }
+.knob span { display: block; color: var(--muted); font-size: 8px; text-transform: uppercase; }
+.status-pill {
+  display: inline-block;
+  min-width: 78px;
+  padding: 4px 7px;
+  border-radius: 999px;
+  text-align: center;
+  text-transform: uppercase;
+  font-size: 9px;
+  border: 1px solid var(--line2);
+  color: var(--muted);
+}
+.status-pill.active { color: var(--blue); border-color: rgba(91,200,255,0.38); background: rgba(91,200,255,0.08); }
+.status-pill.stabilizing { color: var(--green); border-color: rgba(183,255,81,0.38); background: rgba(183,255,81,0.08); }
+.status-pill.critical { color: var(--orange); border-color: rgba(255,184,77,0.38); background: rgba(255,184,77,0.08); }
+.status-pill.broke { color: var(--red); border-color: rgba(255,78,100,0.38); background: rgba(255,78,100,0.08); }
+
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
+  gap: 12px;
+}
+.chart {
+  width: 100%;
+  height: 210px;
+  display: block;
+  border-radius: 14px;
+  background: rgba(0,0,0,0.18);
+  border: 1px solid var(--line2);
+}
+.feed {
+  display: grid;
+  gap: 8px;
+  max-height: 360px;
+  overflow: auto;
+}
+.feed-item {
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: rgba(255,255,255,0.03);
+}
+.feed-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.feed-title {
+  color: var(--text);
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.feed-meta {
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 3px;
+}
+.signal-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 360px;
+  overflow: auto;
+}
+.signal-card {
+  padding: 9px;
+  border-radius: 13px;
+  border: 1px solid var(--line2);
+  background: rgba(255,255,255,0.03);
+}
+.signal-title {
+  font-weight: 900;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.signal-stats {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+  margin-top: 7px;
+}
+.signal-stat {
+  color: var(--muted);
+  font-size: 9px;
+}
+.signal-stat b {
+  display: block;
+  color: var(--text);
+  font-size: 11px;
+  margin-top: 1px;
+}
+.logs {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: #9da994;
+  background: rgba(0,0,0,0.24);
+  border: 1px solid var(--line2);
+  border-radius: 14px;
+  padding: 10px;
+  font-size: 10px;
+}
+.flash {
+  display: none;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid var(--line2);
+}
+.flash.show { display: block; }
+.flash.ok { color: var(--green); border-color: rgba(183,255,81,0.35); background: rgba(183,255,81,0.08); }
+.flash.err { color: var(--red); border-color: rgba(255,78,100,0.35); background: rgba(255,78,100,0.08); }
+
+@media (max-width: 1180px) {
+  .topbar, .split { grid-template-columns: 1fr; }
+  .status-rack { min-width: 0; }
+  .metric-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .span-8, .span-6, .span-4 { grid-column: span 12; }
+}
+@media (max-width: 760px) {
+  .app { width: min(100vw - 12px, 1760px); padding-top: 6px; }
+  .metric-grid, .signal-grid { grid-template-columns: 1fr; }
+  .table-wrap { max-height: 520px; }
+  th, td { padding: 6px 5px; }
+  .knobs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <section class="topbar">
+    <div class="brand">
+      <div class="kicker">Polymarket CLOB v2 dry-run lab</div>
+      <h1>POLYBOT ARENA</h1>
+      <div class="subtitle">
+        One controller process feeds the same live market tape to many independent simulated bots. Each bot has its own bankroll, open book, realized P&amp;L, and self-tuning knobs.
+      </div>
+    </div>
+    <div class="status-rack">
+      <div class="status-line">
+        <div><div class="label">Controller</div><div class="value" id="controller-line">--</div></div>
+        <span class="badge dead" id="run-badge">Stopped</span>
+      </div>
+      <div class="status-line">
+        <div><div class="label">Worker Process</div><div class="value" id="worker-line">--</div></div>
+        <span class="badge" id="worker-badge">Idle</span>
+      </div>
+      <div class="controls">
+        <button class="primary" id="btn-start" onclick="control('start')">Start Swarm</button>
+        <button class="danger" id="btn-stop" onclick="control('stop')">Stop</button>
+        <button onclick="control('scan')">Force Cycle</button>
+        <button onclick="resetArena()">Reset Arena</button>
+      </div>
+      <div class="flash" id="flash"></div>
+    </div>
+  </section>
+
+  <main class="grid">
+    <section class="panel span-12">
+      <div class="panel-head">
+        <div class="panel-title">Swarm State</div>
+        <div class="label" id="last-update">--</div>
+      </div>
+      <div class="panel-body">
+        <div class="metric-grid">
+          <div class="metric"><div class="label">Leader</div><div class="big" id="m-leader">--</div><div class="sub" id="m-leader-sub">waiting</div></div>
+          <div class="metric"><div class="label">Leader Bankroll</div><div class="big" id="m-bankroll">$0.00</div><div class="sub" id="m-pnl">P&amp;L $0.00</div></div>
+          <div class="metric"><div class="label">Polybots</div><div class="big" id="m-bots">0</div><div class="sub" id="m-bots-sub">0 active / 0 broke</div></div>
+          <div class="metric"><div class="label">Arena Cycles</div><div class="big" id="m-cycles">0</div><div class="sub" id="m-cycle-sub">last cycle empty</div></div>
+          <div class="metric"><div class="label">Resolved Samples</div><div class="big" id="m-resolved">0</div><div class="sub" id="m-open">0 open positions</div></div>
+          <div class="metric"><div class="label">Live Candidates</div><div class="big" id="m-signals">0</div><div class="sub" id="m-funnel">0 filtered</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel span-8">
+      <div class="panel-head">
+        <div class="panel-title">Bot Leaderboard</div>
+        <div class="label">independent bankrolls, shared market tape</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>Polybot</th><th>Status</th><th>Bankroll</th><th>P&amp;L</th><th>Book</th><th>W/L/BE</th><th>Knobs</th><th>Last</th>
+            </tr>
+          </thead>
+          <tbody id="arena-body">
+            <tr><td colspan="9" style="text-align:center;color:var(--muted)">Waiting for arena state</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel span-4">
+      <div class="panel-head">
+        <div class="panel-title">Leader Curve</div>
+        <div class="label" id="curve-meta">--</div>
+      </div>
+      <div class="panel-body">
+        <svg class="chart" id="leader-chart" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+      </div>
+    </section>
+
+    <section class="panel span-6">
+      <div class="panel-head">
+        <div class="panel-title">Recent Arena Exits</div>
+        <div class="label" id="exit-meta">--</div>
+      </div>
+      <div class="panel-body">
+        <div class="feed" id="exit-feed"></div>
+      </div>
+    </section>
+
+    <section class="panel span-6">
+      <div class="panel-head">
+        <div class="panel-title">Signal Tape</div>
+        <div class="label" id="signal-meta">--</div>
+      </div>
+      <div class="panel-body">
+        <div class="signal-grid" id="signal-grid"></div>
+      </div>
+    </section>
+
+    <section class="panel span-4">
+      <div class="panel-head">
+        <div class="panel-title">Legacy Learner</div>
+        <div class="label">single selected policy</div>
+      </div>
+      <div class="panel-body">
+        <div class="metric-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div class="metric"><div class="label">P&amp;L</div><div class="big" id="l-pnl">$0.00</div><div class="sub" id="l-pricing">trusted pricing</div></div>
+          <div class="metric"><div class="label">Win Rate</div><div class="big" id="l-wr">0%</div><div class="sub" id="l-wl">0 / 0</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel span-4">
+      <div class="panel-head">
+        <div class="panel-title">Session Ledger</div>
+        <div class="label" id="session-meta">--</div>
+      </div>
+      <div class="panel-body">
+        <div class="metric-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
+          <div class="metric"><div class="label">Session Bankroll</div><div class="big" id="s-bankroll">$0.00</div><div class="sub" id="s-pnl">$0.00 P&amp;L</div></div>
+          <div class="metric"><div class="label">Trades</div><div class="big" id="s-trades">0</div><div class="sub" id="s-wl">0 / 0 / 0</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel span-4">
+      <div class="panel-head">
+        <div class="panel-title">Process Log</div>
+        <div class="label">tail</div>
+      </div>
+      <div class="panel-body">
+        <pre class="logs" id="logs">Loading...</pre>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const money = n => '$' + Number(n || 0).toFixed(2);
+const signedMoney = n => (Number(n || 0) >= 0 ? '+' : '') + money(n);
+const pct = n => Number(n || 0).toFixed(1) + '%';
+const clsPnL = n => Number(n || 0) >= 0 ? 'positive' : 'negative';
+const shortTime = value => {
+  if (!value) return '--';
+  const s = String(value);
+  return s.includes('T') ? s.substring(11, 19) : s.substring(0, 18);
+};
+
+async function refresh() {
+  try {
+    const [statusRes, logsRes] = await Promise.all([
+      fetch('/api/status'),
+      fetch('/api/logs?lines=80')
+    ]);
+    const status = await statusRes.json();
+    const logs = await logsRes.json();
+    renderStatus(status);
+    renderArena(status.arena || {});
+    renderSignals(status.signals || [], status.decision || {}, status.signal_count || {});
+    renderLearning(status.learning || {});
+    renderSession(status.strategy_session || {});
+    $('logs').textContent = [logs.runner_logs, logs.bot_logs].filter(Boolean).join('\\n\\n') || 'No logs yet.';
+    $('last-update').textContent = 'updated ' + new Date().toLocaleTimeString();
+  } catch (error) {
+    flash('Refresh failed: ' + error.message, false);
+  }
+}
+
+function renderStatus(status) {
+  const bot = status.bot || {};
+  const running = !!bot.running;
+  const worker = !!bot.worker_running;
+  $('run-badge').textContent = running ? 'Controller Live' : 'Stopped';
+  $('run-badge').className = 'badge ' + (running ? 'live' : 'dead');
+  $('worker-badge').textContent = worker ? 'Worker Live' : 'Worker Idle';
+  $('worker-badge').className = 'badge ' + (worker ? 'live' : 'warn');
+  $('controller-line').textContent = `pid ${bot.supervisor_pid || bot.pid || '--'} · ${bot.uptime_display || '0h 0m 0s'}`;
+  $('worker-line').textContent = `pid ${bot.worker_pid || '--'} · dry-run ${bot.dry_run ? 'on' : 'off'}`;
+  $('btn-start').disabled = running;
+  $('btn-stop').disabled = !running;
+}
+
+function renderArena(arena) {
+  const rows = arena.rows || [];
+  const leader = arena.leader || {};
+  const last = arena.last_cycle || {};
+  const totalOpen = rows.reduce((sum, r) => sum + Number(r.open || 0), 0);
+  const totalResolved = rows.reduce((sum, r) => sum + Number(r.resolved || 0), 0);
+  const leaderPnl = Number(leader.pnl || 0);
+
+  $('m-leader').textContent = leader.profile || '--';
+  $('m-leader-sub').textContent = leader.profile ? `${leader.resolved || 0} resolved · ${pct(leader.win_rate)}` : 'waiting';
+  $('m-bankroll').textContent = money(leader.bankroll_current);
+  $('m-bankroll').className = 'big ' + clsPnL(leaderPnl);
+  $('m-pnl').textContent = 'P&L ' + signedMoney(leaderPnl);
+  $('m-pnl').className = 'sub ' + clsPnL(leaderPnl);
+  $('m-bots').textContent = arena.profile_count || rows.length || 0;
+  $('m-bots-sub').textContent = `${arena.active_count || 0} active / ${arena.broke_count || 0} broke / ${arena.stabilizing_count || 0} stabilizing`;
+  $('m-cycles').textContent = arena.cycles || 0;
+  $('m-cycle-sub').textContent = `${last.opened || 0} opened / ${last.resolved || 0} resolved · ${signedMoney(last.pnl || 0)}`;
+  $('m-resolved').textContent = totalResolved;
+  $('m-open').textContent = `${totalOpen} open positions`;
+
+  const tbody = $('arena-body');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted)">No arena rows yet</td></tr>';
+  } else {
+    const start = Number(arena.bankroll_start || leader.bankroll_start || 60);
+    tbody.innerHTML = rows.map((row, i) => arenaRow(row, i, start)).join('');
+  }
+  renderExits(arena.recent_resolved || []);
+  renderCurve(arena.leader_equity_curve || []);
+}
+
+function arenaRow(row, index, start) {
+  const pnl = Number(row.pnl || 0);
+  const bankroll = Number(row.bankroll_current || 0);
+  const width = Math.max(3, Math.min(100, (bankroll / Math.max(start, 1)) * 100));
+  const k = row.knobs || {};
+  const last = row.last_resolved_at || row.last_opened_at || row.last_skip_reason || '--';
+  return `
+    <tr>
+      <td><span class="rank">${index + 1}</span></td>
+      <td>
+        <div class="bot-name">${row.profile || '--'}</div>
+        <div class="bot-sub">${row.regime || '--'} · base ${row.hold_seconds || '--'}s · ${row.last_signal_count || 0} signals</div>
+      </td>
+      <td><span class="status-pill ${row.status || 'active'}">${row.status || 'active'}</span></td>
+      <td>
+        <div class="${clsPnL(pnl)}">${money(bankroll)}</div>
+        <div class="bar"><span class="${pnl < 0 ? 'bad' : ''}" style="width:${width}%"></span></div>
+      </td>
+      <td class="${clsPnL(pnl)}">${signedMoney(pnl)}<div class="bot-sub">roll ${signedMoney(row.rolling_pnl || 0)}</div></td>
+      <td>${row.open || 0} open<div class="bot-sub">${money(row.open_exposure)} used · ${money(row.available_budget)} free</div></td>
+      <td><span class="positive">${row.wins || 0}</span>/<span class="negative">${row.losses || 0}</span>/<span>${row.breakevens || 0}</span><div class="bot-sub">${pct(row.win_rate)} WR · ${row.resolved || 0} resolved</div></td>
+      <td>
+        <div class="knobs">
+          ${knob('size', k.size_multiplier)}
+          ${knob('hold', k.hold_multiplier)}
+          ${knob('tp', k.take_profit_multiplier)}
+          ${knob('sl', k.stop_loss_multiplier)}
+          ${knob('gate', k.entry_strictness)}
+        </div>
+      </td>
+      <td title="${last}">${shortTime(last)}<div class="bot-sub">${row.knob_updates || 0} knob updates</div></td>
+    </tr>
+  `;
+}
+
+function knob(label, value) {
+  return `<div class="knob"><span>${label}</span><b>${Number(value || 1).toFixed(2)}x</b></div>`;
+}
+
+function renderCurve(curve) {
+  const svg = $('leader-chart');
+  const meta = $('curve-meta');
+  if (!curve.length) {
+    svg.innerHTML = '<text x="50" y="50" text-anchor="middle" dominant-baseline="middle" fill="#7e8b71" font-size="5">No curve yet</text>';
+    meta.textContent = '--';
+    return;
+  }
+  const values = curve.map(p => Number(p.pnl || 0));
+  const min = Math.min(0, ...values);
+  const max = Math.max(0, ...values);
+  const range = max - min || 1;
+  const points = values.map((value, i) => {
+    const x = curve.length === 1 ? 50 : 4 + (i / (curve.length - 1)) * 92;
+    const y = 90 - ((value - min) / range) * 80;
+    return `${x.toFixed(2)},${y.toFixed(2)}`;
+  }).join(' ');
+  const last = values[values.length - 1] || 0;
+  const zeroY = 90 - ((0 - min) / range) * 80;
+  svg.innerHTML = `
+    <line x1="4" y1="${zeroY.toFixed(2)}" x2="96" y2="${zeroY.toFixed(2)}" stroke="rgba(255,255,255,0.18)" stroke-width="0.7"/>
+    <polyline points="${points}" fill="none" stroke="${last >= 0 ? '#b7ff51' : '#ff4e64'}" stroke-width="2.2"/>
+    <polyline points="4,94 ${points} 96,94" fill="${last >= 0 ? 'rgba(183,255,81,0.12)' : 'rgba(255,78,100,0.10)'}" stroke="none"/>
+  `;
+  meta.textContent = `${curve.length} exits · ${signedMoney(last)}`;
+}
+
+function renderExits(exits) {
+  $('exit-meta').textContent = `${exits.length} latest`;
+  const host = $('exit-feed');
+  if (!exits.length) {
+    host.innerHTML = '<div class="feed-item"><div class="feed-title">No arena exits yet</div><div class="feed-meta">Waiting for positions to resolve.</div></div>';
+    return;
+  }
+  host.innerHTML = exits.slice(0, 18).map(p => {
+    const pnl = Number(p.pnl || 0);
+    return `
+      <div class="feed-item">
+        <div class="feed-top">
+          <div class="feed-title">${p.arena_profile || p.pulse_profile || 'arena'} · ${p.side_outcome || p.outcome || ''}</div>
+          <div class="${clsPnL(pnl)}">${signedMoney(pnl)}</div>
+        </div>
+        <div class="feed-meta">${shortTime(p.exit_time)} · ${p.exit_reason || ''} · ${(p.market_slug || p.question || '').substring(0, 90)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderSignals(signals, decision, counts) {
+  const summary = decision.signal_summary || {};
+  $('m-signals').textContent = counts.pulse || signals.length || 0;
+  $('m-funnel').textContent = `${summary.raw_trade_candidates || 0} raw · ${summary.filtered_trades || decision.total_trades || 0} filtered`;
+  $('signal-meta').textContent = `${signals.length} shown`;
+  const host = $('signal-grid');
+  if (!signals.length) {
+    host.innerHTML = '<div class="signal-card"><div class="signal-title">No visible signals</div><div class="feed-meta">Scanner has not produced candidates yet.</div></div>';
+    return;
+  }
+  host.innerHTML = signals.slice(0, 12).map(s => `
+    <div class="signal-card">
+      <div class="feed-top">
+        <div class="signal-title" title="${s.market || ''}">${s.market || '--'}</div>
+        <span class="badge">${s.type || 'signal'}</span>
+      </div>
+      <div class="feed-meta">${s.outcome || ''} · ${s.source || ''}</div>
+      <div class="signal-stats">
+        <div class="signal-stat">px<b>${Number(s.price || 0).toFixed(4)}</b></div>
+        <div class="signal-stat">move<b class="${Number(s.change_pct || 0) >= 0 ? 'positive' : 'negative'}">${Number(s.change_pct || 0).toFixed(1)}%</b></div>
+        <div class="signal-stat">press<b>${Number(s.pressure || 0).toFixed(2)}</b></div>
+        <div class="signal-stat">spr<b>${Number(s.spread || 0).toFixed(3)}</b></div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function renderLearning(learning) {
+  const totals = learning.totals || {};
+  const pricing = learning.pricing || {};
+  $('l-pnl').textContent = signedMoney(totals.pnl || 0);
+  $('l-pnl').className = 'big ' + clsPnL(totals.pnl || 0);
+  $('l-wr').textContent = pct(totals.win_rate || 0);
+  $('l-wr').className = 'big ' + (Number(totals.win_rate || 0) >= 50 ? 'positive' : 'negative');
+  $('l-wl').textContent = `${totals.wins || 0} / ${totals.losses || 0}`;
+  $('l-pricing').textContent = `${pricing.trusted_resolved || 0} trusted · ${pricing.ignored_legacy_or_midpoint || 0} ignored`;
+}
+
+function renderSession(session) {
+  const pnl = Number(session.pnl || 0);
+  $('session-meta').textContent = session.active ? `run ${session.run_number || 0}` : 'inactive';
+  $('s-bankroll').textContent = money(session.bankroll_current || 0);
+  $('s-bankroll').className = 'big ' + clsPnL(pnl);
+  $('s-pnl').textContent = signedMoney(pnl) + ' P&L';
+  $('s-pnl').className = 'sub ' + clsPnL(pnl);
+  $('s-trades').textContent = session.trades || 0;
+  $('s-wl').textContent = `${session.wins || 0} / ${session.losses || 0} / ${session.breakevens || 0}`;
+}
+
+async function control(action) {
+  let url = '/api/control/' + action;
+  let body = null;
+  if (action === 'start') body = JSON.stringify({dry_run: true});
+  try {
+    const res = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body});
+    const data = await res.json();
+    flash(data.message || `${action} ok`, !!data.ok);
+    await refresh();
+  } catch (error) {
+    flash(error.message, false);
+  }
+}
+
+async function resetArena() {
+  try {
+    const res = await fetch('/api/strategy/arena/reset', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({bankroll: 60})
+    });
+    const data = await res.json();
+    flash(data.message || 'arena reset', !!data.ok);
+    await refresh();
+  } catch (error) {
+    flash(error.message, false);
+  }
+}
+
+function flash(message, ok) {
+  const box = $('flash');
+  box.textContent = message;
+  box.className = 'flash show ' + (ok ? 'ok' : 'err');
+  setTimeout(() => box.className = 'flash', 4500);
+}
+
+refresh();
+setInterval(refresh, 5000);
+</script>
+</body>
+</html>
