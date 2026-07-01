@@ -125,7 +125,33 @@ h1 {
 .badge.live { color: var(--green); border-color: rgba(183,255,81,0.45); background: rgba(183,255,81,0.09); }
 .badge.dead { color: var(--red); border-color: rgba(255,78,100,0.45); background: rgba(255,78,100,0.09); }
 .badge.warn { color: var(--orange); border-color: rgba(255,184,77,0.45); background: rgba(255,184,77,0.09); }
-.controls { display: flex; gap: 8px; flex-wrap: wrap; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.yolo-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 33px;
+  padding: 5px 8px;
+  border: 1px solid var(--line2);
+  border-radius: 11px;
+  background: rgba(255,255,255,0.035);
+}
+.yolo-control span {
+  color: var(--orange);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 9px;
+}
+.yolo-control input {
+  width: 58px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(0,0,0,0.22);
+  color: var(--text);
+  padding: 5px 6px;
+  font: inherit;
+  font-size: 10px;
+}
 button {
   border: 1px solid var(--line);
   background: rgba(183,255,81,0.08);
@@ -167,6 +193,11 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
   font-size: 10px;
   color: var(--green);
 }
+.panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 .panel-body { padding: 12px; }
 
 .span-12 { grid-column: span 12; }
@@ -176,7 +207,7 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .metric-grid {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: 10px;
 }
 .metric {
@@ -216,11 +247,17 @@ button:disabled { opacity: 0.45; cursor: not-allowed; }
 .negative { color: var(--red); }
 .neutral { color: var(--orange); }
 .blue { color: var(--blue); }
+.muted { color: var(--muted); }
 
 table {
   width: 100%;
   border-collapse: collapse;
   font-size: 11px;
+}
+tbody tr {
+  transition: background-color 120ms ease, outline-color 120ms ease;
+  outline: 1px solid transparent;
+  outline-offset: -1px;
 }
 th {
   position: sticky;
@@ -240,6 +277,8 @@ td {
   vertical-align: middle;
 }
 tr:hover td { background: rgba(183,255,81,0.035); }
+tr.is-focused td { background: rgba(183,255,81,0.08) !important; }
+tr.is-focused { outline-color: rgba(183,255,81,0.28); }
 .table-wrap { max-height: 590px; overflow: auto; }
 .rank {
   width: 24px;
@@ -268,7 +307,7 @@ tr:hover td { background: rgba(183,255,81,0.035); }
 .bar > span.bad { background: linear-gradient(90deg, var(--red), var(--orange)); }
 .knobs {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 4px;
 }
 .knob {
@@ -307,6 +346,82 @@ tr:hover td { background: rgba(183,255,81,0.035); }
   border-radius: 14px;
   background: rgba(0,0,0,0.18);
   border: 1px solid var(--line2);
+}
+.curve-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.legend-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line2);
+  background: rgba(255,255,255,0.03);
+  color: var(--muted);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+.legend-chip .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+}
+.legend-chip.active {
+  border-color: rgba(183,255,81,0.5);
+  color: var(--text);
+  background: rgba(183,255,81,0.08);
+}
+.bot-focus {
+  margin-top: 10px;
+}
+.focus-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.focus-title {
+  font-weight: 900;
+  color: var(--text);
+}
+.focus-stats {
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 2px;
+}
+.focus-pnl {
+  font-size: 11px;
+}
+.focus-positions {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  max-height: 220px;
+  overflow: auto;
+}
+.focus-position {
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: rgba(255,255,255,0.03);
+}
+.focus-position-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.focus-position-meta {
+  color: var(--muted);
+  font-size: 10px;
+  margin-top: 3px;
 }
 .feed {
   display: grid;
@@ -435,7 +550,10 @@ tr:hover td { background: rgba(183,255,81,0.035); }
         <button class="primary" id="btn-start" onclick="control('start')">Start Swarm</button>
         <button class="danger" id="btn-stop" onclick="control('stop')">Stop</button>
         <button onclick="control('scan')">Force Cycle</button>
-        <button onclick="resetArena()">Reset Arena</button>
+        <label class="yolo-control"><span>YOLO</span><input id="yolo-input" type="number" min="0.35" max="3.75" step="0.05" value="3.25"></label>
+        <button onclick="newEpisode(false)">New Episode</button>
+        <button onclick="newEpisode(true)">YOLO Episode</button>
+        <button class="danger" onclick="backupReset()">Backup + Fresh Reset</button>
       </div>
       <div class="flash" id="flash"></div>
     </div>
@@ -454,6 +572,8 @@ tr:hover td { background: rgba(183,255,81,0.035); }
           <div class="metric"><div class="label">Polybots</div><div class="big" id="m-bots">0</div><div class="sub" id="m-bots-sub">0 active / 0 broke</div></div>
           <div class="metric"><div class="label">Arena Cycles</div><div class="big" id="m-cycles">0</div><div class="sub" id="m-cycle-sub">last cycle empty</div></div>
           <div class="metric"><div class="label">Resolved Samples</div><div class="big" id="m-resolved">0</div><div class="sub" id="m-open">0 open positions</div></div>
+          <div class="metric"><div class="label">Shared Learner</div><div class="big" id="m-shared">0</div><div class="sub" id="m-shared-sub">0 broadcasts</div></div>
+          <div class="metric"><div class="label">Probe Mode</div><div class="big" id="m-probe">off</div><div class="sub" id="m-probe-sub">no fallback probe</div></div>
           <div class="metric"><div class="label">Live Candidates</div><div class="big" id="m-signals">0</div><div class="sub" id="m-funnel">0 filtered</div></div>
         </div>
       </div>
@@ -480,11 +600,25 @@ tr:hover td { background: rgba(183,255,81,0.035); }
 
     <section class="panel span-4">
       <div class="panel-head">
-        <div class="panel-title">Leader Curve</div>
-        <div class="label" id="curve-meta">--</div>
+        <div class="panel-title">Arena Equity Race</div>
+        <div class="panel-actions">
+          <div class="label" id="curve-meta">--</div>
+          <button id="legend-toggle" onclick="toggleLegend()">Legend off</button>
+        </div>
       </div>
       <div class="panel-body">
         <svg class="chart" id="leader-chart" viewBox="0 0 100 100" preserveAspectRatio="none"></svg>
+        <div class="curve-legend" id="curve-legend" hidden></div>
+        <div class="bot-focus">
+          <div class="focus-summary">
+            <div>
+              <div class="focus-title" id="focus-title">Hover a bot</div>
+              <div class="focus-stats" id="focus-stats">Curve and open positions will appear here.</div>
+            </div>
+            <div class="label focus-pnl" id="focus-pnl">--</div>
+          </div>
+          <div class="focus-positions" id="focus-positions"></div>
+        </div>
       </div>
     </section>
 
@@ -510,27 +644,21 @@ tr:hover td { background: rgba(183,255,81,0.035); }
 
     <section class="panel span-4">
       <div class="panel-head">
-        <div class="panel-title">Legacy Learner</div>
-        <div class="label">single selected policy</div>
+        <div class="panel-title">Open Review Board</div>
+        <div class="label" id="open-review-meta">--</div>
       </div>
       <div class="panel-body">
-        <div class="metric-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-          <div class="metric"><div class="label">P&amp;L</div><div class="big" id="l-pnl">$0.00</div><div class="sub" id="l-pricing">trusted pricing</div></div>
-          <div class="metric"><div class="label">Win Rate</div><div class="big" id="l-wr">0%</div><div class="sub" id="l-wl">0 / 0</div></div>
-        </div>
+        <div class="feed" id="open-review-feed"></div>
       </div>
     </section>
 
     <section class="panel span-4">
       <div class="panel-head">
-        <div class="panel-title">Session Ledger</div>
-        <div class="label" id="session-meta">--</div>
+        <div class="panel-title">Shared Memory</div>
+        <div class="label" id="shared-memory-meta">--</div>
       </div>
       <div class="panel-body">
-        <div class="metric-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">
-          <div class="metric"><div class="label">Session Bankroll</div><div class="big" id="s-bankroll">$0.00</div><div class="sub" id="s-pnl">$0.00 P&amp;L</div></div>
-          <div class="metric"><div class="label">Trades</div><div class="big" id="s-trades">0</div><div class="sub" id="s-wl">0 / 0 / 0</div></div>
-        </div>
+        <div class="feed" id="shared-memory-feed"></div>
       </div>
     </section>
 
@@ -558,6 +686,14 @@ const shortTime = value => {
   return s.includes('T') ? s.substring(11, 19) : s.substring(0, 18);
 };
 
+window.__legendVisible = false;
+window.__focusedBot = null;
+window.__leaderProfile = null;
+window.__arenaSeries = [];
+window.__arenaRows = [];
+window.__arenaOpenPositions = [];
+window.__latestStatus = null;
+
 async function refresh() {
   try {
     const [statusRes, logsRes] = await Promise.all([
@@ -566,11 +702,16 @@ async function refresh() {
     ]);
     const status = await statusRes.json();
     const logs = await logsRes.json();
+    window.__latestStatus = status;
     renderStatus(status);
     renderArena(status.arena || {});
     renderSignals(status.signals || [], status.decision || {}, status.signal_count || {});
-    renderLearning(status.learning || {});
-    renderSession(status.strategy_session || {});
+    const arenaOpen = ((status.arena || {}).open_positions || []);
+    const controllerOpen = ((status.learning || {}).open_positions || []).map(p => ({
+      ...p,
+      arena_profile: p.arena_profile || p.pulse_profile || 'controller',
+    }));
+    renderOpenReviews(arenaOpen.concat(controllerOpen));
     $('logs').textContent = [logs.runner_logs, logs.bot_logs].filter(Boolean).join('\\n\\n') || 'No logs yet.';
     $('last-update').textContent = 'updated ' + new Date().toLocaleTimeString();
   } catch (error) {
@@ -596,6 +737,16 @@ function renderArena(arena) {
   const rows = arena.rows || [];
   const leader = arena.leader || {};
   const last = arena.last_cycle || {};
+  const shared = arena.shared_learning || {};
+  const eraMemory = arena.era_memory || {};
+  const yoloOverride = arena.episode_yolo_override || {};
+  window.__arenaSeries = arena.equity_curves || [];
+  window.__arenaRows = rows;
+  window.__arenaOpenPositions = arena.open_positions || [];
+  window.__leaderProfile = leader.profile || null;
+  if (!window.__focusedBot || !rows.some(r => r.profile === window.__focusedBot)) {
+    window.__focusedBot = leader.profile || rows[0]?.profile || null;
+  }
   const totalOpen = rows.reduce((sum, r) => sum + Number(r.open || 0), 0);
   const totalResolved = rows.reduce((sum, r) => sum + Number(r.resolved || 0), 0);
   const leaderPnl = Number(leader.pnl || 0);
@@ -607,35 +758,49 @@ function renderArena(arena) {
   $('m-pnl').textContent = 'P&L ' + signedMoney(leaderPnl);
   $('m-pnl').className = 'sub ' + clsPnL(leaderPnl);
   $('m-bots').textContent = arena.profile_count || rows.length || 0;
-  $('m-bots-sub').textContent = `${arena.active_count || 0} active / ${arena.broke_count || 0} broke / ${arena.stabilizing_count || 0} stabilizing`;
+  $('m-bots-sub').textContent = `${arena.active_count || 0} active / ${arena.broke_count || 0} broke / ${arena.stabilizing_count || 0} stabilizing${yoloOverride.value ? ' · yolo ' + Number(yoloOverride.value).toFixed(2) + 'x' : ''}`;
   $('m-cycles').textContent = arena.cycles || 0;
-  $('m-cycle-sub').textContent = `${last.opened || 0} opened / ${last.resolved || 0} resolved · ${signedMoney(last.pnl || 0)}`;
+  $('m-cycle-sub').textContent = `${last.opened || 0} opened / ${last.resolved || 0} resolved / ${last.held_reviews || 0} held · ${signedMoney(last.pnl || 0)}`;
   $('m-resolved').textContent = totalResolved;
   $('m-open').textContent = `${totalOpen} open positions`;
+  $('m-shared').textContent = shared.samples || 0;
+  const bestSetup = (shared.top_setups || [])[0] || {};
+  $('m-shared-sub').textContent = `${shared.wins || 0}W/${shared.losses || 0}L · ${shared.broadcasts || 0} broadcasts · ${eraMemory.count || 0} eras · ${String(bestSetup.key || '--').slice(0, 26)}`;
+  const latestDecision = window.__latestDecisionSummary || {};
+  const probeUsed = Boolean(last.probe_fallback_used || (arena.last_cycle || {}).probe_fallback_used || latestDecision.probe_fallback_used);
+  $('m-probe').textContent = probeUsed ? 'on' : 'off';
+  $('m-probe').className = 'big ' + (probeUsed ? 'positive' : 'muted');
+  $('m-probe-sub').textContent = probeUsed
+    ? `${latestDecision.probe_candidates || 0} candidates · ${latestDecision.probe_probe_candidates || 0} checks`
+    : 'no fallback probe';
 
   const tbody = $('arena-body');
   if (!rows.length) {
     tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:var(--muted)">No arena rows yet</td></tr>';
   } else {
     const start = Number(arena.bankroll_start || leader.bankroll_start || 60);
-    tbody.innerHTML = rows.map((row, i) => arenaRow(row, i, start)).join('');
+    tbody.innerHTML = rows.map((row, i) => arenaRow(row, i, start, window.__focusedBot)).join('');
   }
+  bindArenaHoverHandlers();
   renderExits(arena.recent_resolved || []);
-  renderCurve(arena.leader_equity_curve || []);
+  renderCurve(window.__arenaSeries, window.__focusedBot);
+  renderFocusedBot(arena, window.__focusedBot);
+  renderSharedMemory(shared);
 }
 
-function arenaRow(row, index, start) {
+function arenaRow(row, index, start, focusedProfile) {
   const pnl = Number(row.pnl || 0);
   const bankroll = Number(row.bankroll_current || 0);
   const width = Math.max(3, Math.min(100, (bankroll / Math.max(start, 1)) * 100));
   const k = row.knobs || {};
   const last = row.last_resolved_at || row.last_opened_at || row.last_skip_reason || '--';
+  const isFocused = row.profile && row.profile === focusedProfile;
   return `
-    <tr>
+    <tr class="${isFocused ? 'is-focused' : ''}" data-profile="${row.profile || ''}">
       <td><span class="rank">${index + 1}</span></td>
       <td>
         <div class="bot-name">${row.profile || '--'}</div>
-        <div class="bot-sub">${row.regime || '--'} · base ${row.hold_seconds || '--'}s · ${row.last_signal_count || 0} signals</div>
+        <div class="bot-sub">${row.regime || '--'} · ${row.risk_tier || 'balanced'} · yolo ${Number(row.yolo_multiplier || 1).toFixed(2)}x · ${row.last_opened_count || 0} entries · ${row.last_skipped_count || 0} filtered · ${row.last_cooldown_skipped || 0} cooldown · ${row.last_spread_trap_skipped || 0} spread · ${row.last_signal_count || 0} tape</div>
       </td>
       <td><span class="status-pill ${row.status || 'active'}">${row.status || 'active'}</span></td>
       <td>
@@ -652,9 +817,10 @@ function arenaRow(row, index, start) {
           ${knob('tp', k.take_profit_multiplier)}
           ${knob('sl', k.stop_loss_multiplier)}
           ${knob('gate', k.entry_strictness)}
+          ${knob('yolo', k.yolo_multiplier)}
         </div>
       </td>
-      <td title="${last}">${shortTime(last)}<div class="bot-sub">${row.knob_updates || 0} knob updates</div></td>
+      <td title="${last}">${shortTime(last)}<div class="bot-sub">${row.knob_samples || 0} samples · ${row.knob_updates || 0} local · ${row.shared_knob_updates || 0} shared</div></td>
     </tr>
   `;
 }
@@ -663,31 +829,155 @@ function knob(label, value) {
   return `<div class="knob"><span>${label}</span><b>${Number(value || 1).toFixed(2)}x</b></div>`;
 }
 
-function renderCurve(curve) {
+function bindArenaHoverHandlers() {
+  const rows = $('arena-body').querySelectorAll('tr[data-profile]');
+  rows.forEach(row => {
+    row.onmouseenter = () => {
+      const profile = row.dataset.profile || null;
+      if (profile) setFocusedBot(profile);
+    };
+  });
+}
+
+function setFocusedBot(profile) {
+  const next = profile || window.__leaderProfile || null;
+  window.__focusedBot = next;
+  updateFocusedBotUI();
+}
+
+function toggleLegend() {
+  window.__legendVisible = !window.__legendVisible;
+  $('legend-toggle').textContent = window.__legendVisible ? 'Legend on' : 'Legend off';
+  updateFocusedBotUI();
+}
+
+function highlightArenaRow(profile) {
+  $('arena-body').querySelectorAll('tr[data-profile]').forEach(row => {
+    row.classList.toggle('is-focused', (row.dataset.profile || '') === (profile || ''));
+  });
+}
+
+function updateFocusedBotUI() {
+  if (!window.__latestStatus) return;
+  renderCurve(window.__arenaSeries || [], window.__focusedBot);
+  renderFocusedBot(window.__latestStatus.arena || {}, window.__focusedBot);
+  highlightArenaRow(window.__focusedBot);
+}
+
+function renderCurve(series, focusedProfile) {
   const svg = $('leader-chart');
   const meta = $('curve-meta');
-  if (!curve.length) {
+  const legendHost = $('curve-legend');
+  const colors = ['#b7ff51','#5bc8ff','#ff4e64','#ffb84d','#b58cff','#49d17d','#f7ff9a','#ff7ab6','#67ffe8','#d6a052','#8db2ff','#ff6b35','#e7f0dc'];
+  const activeSeries = (series || []).filter(s => (s.curve || []).length);
+  if (!activeSeries.length) {
     svg.innerHTML = '<text x="50" y="50" text-anchor="middle" dominant-baseline="middle" fill="#7e8b71" font-size="5">No curve yet</text>';
     meta.textContent = '--';
+    legendHost.hidden = true;
+    legendHost.innerHTML = '';
     return;
   }
-  const values = curve.map(p => Number(p.pnl || 0));
+  const values = activeSeries.flatMap(s => (s.curve || []).map(p => Number(p.pnl || 0)));
   const min = Math.min(0, ...values);
   const max = Math.max(0, ...values);
   const range = max - min || 1;
-  const points = values.map((value, i) => {
-    const x = curve.length === 1 ? 50 : 4 + (i / (curve.length - 1)) * 92;
-    const y = 90 - ((value - min) / range) * 80;
-    return `${x.toFixed(2)},${y.toFixed(2)}`;
-  }).join(' ');
-  const last = values[values.length - 1] || 0;
+  const maxPoints = Math.max(...activeSeries.map(s => (s.curve || []).length), 1);
   const zeroY = 90 - ((0 - min) / range) * 80;
+  const polylines = activeSeries.map((s, idx) => {
+    const curve = s.curve || [];
+    const points = curve.map((p, i) => {
+      const value = Number(p.pnl || 0);
+      const x = maxPoints === 1 ? 50 : 4 + (i / (maxPoints - 1)) * 92;
+      const y = 90 - ((value - min) / range) * 80;
+      return `${x.toFixed(2)},${y.toFixed(2)}`;
+    }).join(' ');
+    const color = colors[idx % colors.length];
+    const isFocused = focusedProfile && String(s.profile || '') === String(focusedProfile);
+    const width = isFocused ? 3.4 : (idx === 0 ? 2.6 : 1.35);
+    const opacity = focusedProfile ? (isFocused ? 1 : 0.16) : (idx === 0 ? 1 : 0.74);
+    const dash = focusedProfile && !isFocused ? '4 3' : '0';
+    return `<polyline data-profile="${s.profile || ''}" points="${points}" fill="none" stroke="${color}" stroke-width="${width}" stroke-dasharray="${dash}" opacity="${opacity}"/>`;
+  }).join('');
+  const legend = activeSeries.slice(0, 13).map((s, idx) => {
+    const color = colors[idx % colors.length];
+    const name = String(s.profile || '').replace(/_/g, ' ').slice(0, 18);
+    const isFocused = focusedProfile && String(s.profile || '') === String(focusedProfile);
+    return `<div class="legend-chip ${isFocused ? 'active' : ''}" data-profile="${s.profile || ''}"><span class="dot" style="background:${color}"></span>${name}</div>`;
+  }).join('');
   svg.innerHTML = `
     <line x1="4" y1="${zeroY.toFixed(2)}" x2="96" y2="${zeroY.toFixed(2)}" stroke="rgba(255,255,255,0.18)" stroke-width="0.7"/>
-    <polyline points="${points}" fill="none" stroke="${last >= 0 ? '#b7ff51' : '#ff4e64'}" stroke-width="2.2"/>
-    <polyline points="4,94 ${points} 96,94" fill="${last >= 0 ? 'rgba(183,255,81,0.12)' : 'rgba(255,78,100,0.10)'}" stroke="none"/>
+    ${polylines}
   `;
-  meta.textContent = `${curve.length} exits · ${signedMoney(last)}`;
+  meta.textContent = `${activeSeries.length} bots · ${values.length} plotted exits`;
+  if (window.__legendVisible) {
+    legendHost.hidden = false;
+    legendHost.innerHTML = legend;
+    legendHost.querySelectorAll('.legend-chip').forEach(chip => {
+      chip.onmouseenter = () => {
+        const profile = chip.dataset.profile || null;
+        if (profile) setFocusedBot(profile);
+      };
+    });
+  } else {
+    legendHost.hidden = true;
+    legendHost.innerHTML = '';
+  }
+}
+
+function renderFocusedBot(arena, profile) {
+  const host = $('focus-positions');
+  const title = $('focus-title');
+  const stats = $('focus-stats');
+  const pnl = $('focus-pnl');
+  const rows = arena.rows || [];
+  const focusProfile = String(profile || '');
+  const openPositions = (arena.open_positions || []).filter(p => {
+    const rowProfile = String(p.arena_profile || p.pulse_profile || p.profile || '');
+    return focusProfile && rowProfile === focusProfile;
+  });
+  const row = rows.find(r => String(r.profile || '') === focusProfile) || {};
+  const totalUnrealized = openPositions.reduce((sum, pos) => sum + Number(pos.last_unrealized_pnl || pos.unrealized_pnl || pos.pnl || 0), 0);
+  const totalExposure = openPositions.reduce((sum, pos) => sum + Number(pos.amount_usd || 0), 0);
+
+  if (!focusProfile) {
+    title.textContent = 'Hover a bot';
+    stats.textContent = 'Curve and open positions will appear here.';
+    pnl.textContent = '--';
+    host.innerHTML = '';
+    return;
+  }
+
+  title.textContent = row.profile || focusProfile;
+  const trueOpen = Number(row.open ?? openPositions.length);
+  const trueExposure = Number(row.open_exposure ?? totalExposure);
+  stats.textContent = `${trueOpen} open · ${money(trueExposure)} exposure · ${row.status || 'active'} · ${row.risk_tier || 'balanced'} · ${row.resolved || 0} resolved`;
+  pnl.textContent = signedMoney(totalUnrealized);
+  pnl.className = 'label focus-pnl ' + clsPnL(totalUnrealized);
+
+  if (!openPositions.length) {
+    host.innerHTML = '<div class="focus-position"><div class="focus-position-top"><div class="feed-title">No open positions</div><div class="label">flat</div></div><div class="focus-position-meta">This bot is waiting for new entries or has fully resolved.</div></div>';
+    return;
+  }
+
+  const visibleNote = trueOpen > openPositions.length
+    ? `<div class="focus-position"><div class="focus-position-meta">Showing ${openPositions.length} visible open positions from the dashboard render window; bot total is ${trueOpen}.</div></div>`
+    : '';
+  host.innerHTML = visibleNote + openPositions.map(pos => {
+    const unreal = Number(pos.last_unrealized_pnl || pos.unrealized_pnl || pos.pnl || 0);
+    const ret = Number(pos.last_return_pct || pos.return_pct || 0);
+    const cadence = pos.planned_hold_seconds ? `${pos.planned_hold_seconds}s` : '--';
+    const nextReview = pos.review_after ? shortTime(pos.review_after) : '--';
+    const reason = pos.last_review_reason || pos.reason || 'open';
+    return `
+      <div class="focus-position">
+        <div class="focus-position-top">
+          <div class="feed-title">${pos.market_slug || pos.question || 'market'}</div>
+          <div class="${clsPnL(unreal)}">${signedMoney(unreal)}</div>
+        </div>
+        <div class="focus-position-meta">${pos.side_outcome || pos.outcome || '--'} · ${ret.toFixed(2)}% · ${money(pos.amount_usd)} · cadence ${cadence} · next ${nextReview} · ${reason}</div>
+      </div>
+    `;
+  }).join('');
 }
 
 function renderExits(exits) {
@@ -711,10 +1001,64 @@ function renderExits(exits) {
   }).join('');
 }
 
+function renderOpenReviews(openPositions) {
+  $('open-review-meta').textContent = `${openPositions.length} open`;
+  const host = $('open-review-feed');
+  if (!openPositions.length) {
+    host.innerHTML = '<div class="feed-item"><div class="feed-title">No open arena positions</div><div class="feed-meta">Bots are waiting for entries or have fully resolved.</div></div>';
+    return;
+  }
+  host.innerHTML = openPositions.slice(0, 16).map(p => {
+    const pnl = Number(p.last_unrealized_pnl || 0);
+    const ret = Number(p.last_return_pct || 0);
+    const reviewCount = Number(p.review_count || 0);
+    const cadence = p.planned_hold_seconds ? `cadence ${p.planned_hold_seconds}s` : 'cadence --';
+    const reviewAt = p.review_after ? `review ${shortTime(p.review_after)}` : 'review --';
+    return `
+      <div class="feed-item">
+        <div class="feed-top">
+          <div class="feed-title">${p.arena_profile || p.pulse_profile || 'bot'} · ${p.side_outcome || p.outcome || ''}</div>
+          <div class="${clsPnL(pnl)}">${signedMoney(pnl)}</div>
+        </div>
+        <div class="feed-meta">${reviewCount} reviews · ${ret.toFixed(2)}% · ${p.last_review_reason || 'waiting'} · ${reviewAt} · ${cadence}</div>
+        <div class="feed-meta">${(p.market_slug || p.question || '').substring(0, 96)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderSharedMemory(shared) {
+  const setups = shared.top_setups || [];
+  $('shared-memory-meta').textContent = `${shared.samples || 0} samples · ${signedMoney(shared.pnl || 0)}`;
+  const host = $('shared-memory-feed');
+  if (!setups.length) {
+    host.innerHTML = '<div class="feed-item"><div class="feed-title">No shared setups yet</div><div class="feed-meta">Resolved arena trades will populate cross-bot memory here.</div></div>';
+    return;
+  }
+  host.innerHTML = setups.slice(0, 10).map(s => {
+    const score = Number(s.score || 0);
+    const pnl = Number(s.pnl || 0);
+    return `
+      <div class="feed-item">
+        <div class="feed-top">
+          <div class="feed-title" title="${s.key || ''}">${String(s.key || '--').slice(0, 54)}</div>
+          <div class="${clsPnL(score)}">${score.toFixed(3)}</div>
+        </div>
+        <div class="feed-meta">${s.wins || 0}W/${s.losses || 0}L · ${s.samples || 0} samples · ${signedMoney(pnl)} · ${s.last_profile || '--'}</div>
+        <div class="feed-meta">${s.last_market_slug || ''}</div>
+      </div>
+    `;
+  }).join('');
+}
+
 function renderSignals(signals, decision, counts) {
   const summary = decision.signal_summary || {};
+  window.__latestDecisionSummary = summary;
   $('m-signals').textContent = counts.pulse || signals.length || 0;
-  $('m-funnel').textContent = `${summary.raw_trade_candidates || 0} raw · ${summary.filtered_trades || decision.total_trades || 0} filtered`;
+  const sharedBlocked = Number(summary.shared_blocked || 0);
+  const rejects = summary.rejection_counts || {};
+  const rejectText = Object.entries(rejects).slice(0, 3).map(([k, v]) => `${k}:${v}`).join(' · ');
+  $('m-funnel').textContent = `${summary.raw_trade_candidates || 0} raw · ${summary.filtered_trades || decision.total_trades || 0} accepted · ${summary.rejected_total || 0} rejected · ${sharedBlocked} vetoed${rejectText ? ' · ' + rejectText : ''}`;
   $('signal-meta').textContent = `${signals.length} shown`;
   const host = $('signal-grid');
   if (!signals.length) {
@@ -731,33 +1075,15 @@ function renderSignals(signals, decision, counts) {
       <div class="signal-stats">
         <div class="signal-stat">px<b>${Number(s.price || 0).toFixed(4)}</b></div>
         <div class="signal-stat">move<b class="${Number(s.change_pct || 0) >= 0 ? 'positive' : 'negative'}">${Number(s.change_pct || 0).toFixed(1)}%</b></div>
+        <div class="signal-stat">trend<b class="${Number(s.trend_delta_pct || 0) >= 0 ? 'positive' : 'negative'}">${Number(s.trend_delta_pct || 0).toFixed(2)}%</b></div>
+        <div class="signal-stat">slope<b>${Number(s.trend_slope_pct_per_min || 0).toFixed(2)}/m</b></div>
+        <div class="signal-stat">persist<b>${Number(s.trend_persistence || 0).toFixed(2)}</b></div>
         <div class="signal-stat">press<b>${Number(s.pressure || 0).toFixed(2)}</b></div>
         <div class="signal-stat">spr<b>${Number(s.spread || 0).toFixed(3)}</b></div>
       </div>
+      <div class="feed-meta">tape samples ${Number(s.trend_sample_count || 0)} · ${s.source || ''}</div>
     </div>
   `).join('');
-}
-
-function renderLearning(learning) {
-  const totals = learning.totals || {};
-  const pricing = learning.pricing || {};
-  $('l-pnl').textContent = signedMoney(totals.pnl || 0);
-  $('l-pnl').className = 'big ' + clsPnL(totals.pnl || 0);
-  $('l-wr').textContent = pct(totals.win_rate || 0);
-  $('l-wr').className = 'big ' + (Number(totals.win_rate || 0) >= 50 ? 'positive' : 'negative');
-  $('l-wl').textContent = `${totals.wins || 0} / ${totals.losses || 0}`;
-  $('l-pricing').textContent = `${pricing.trusted_resolved || 0} trusted · ${pricing.ignored_legacy_or_midpoint || 0} ignored`;
-}
-
-function renderSession(session) {
-  const pnl = Number(session.pnl || 0);
-  $('session-meta').textContent = session.active ? `run ${session.run_number || 0}` : 'inactive';
-  $('s-bankroll').textContent = money(session.bankroll_current || 0);
-  $('s-bankroll').className = 'big ' + clsPnL(pnl);
-  $('s-pnl').textContent = signedMoney(pnl) + ' P&L';
-  $('s-pnl').className = 'sub ' + clsPnL(pnl);
-  $('s-trades').textContent = session.trades || 0;
-  $('s-wl').textContent = `${session.wins || 0} / ${session.losses || 0} / ${session.breakevens || 0}`;
 }
 
 async function control(action) {
@@ -783,6 +1109,53 @@ async function resetArena() {
     });
     const data = await res.json();
     flash(data.message || 'arena reset', !!data.ok);
+    await refresh();
+  } catch (error) {
+    flash(error.message, false);
+  }
+}
+
+function selectedYolo() {
+  const input = $('yolo-input');
+  const value = Number(input && input.value ? input.value : 3.25);
+  return Math.max(0.35, Math.min(3.75, Number.isFinite(value) ? value : 3.25));
+}
+
+async function newEpisode(useYolo) {
+  try {
+    const payload = {restart_bot: true};
+    if (useYolo) payload.yolo_multiplier = selectedYolo();
+    const res = await fetch('/api/control/new-episode', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    flash(data.message || 'new episode ok', !!data.ok);
+    await refresh();
+  } catch (error) {
+    flash(error.message, false);
+  }
+}
+
+async function backupReset() {
+  if (!window.confirm('Back up current runtime files, wipe history, and start a fresh yolo run?')) return;
+  try {
+    const res = await fetch('/api/control/backup-reset', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        bankroll: 60,
+        yolo_multiplier: selectedYolo(),
+        clear_paper_db: true,
+        restart_bot: true,
+        dry_run: true,
+        reason: 'dashboard_backup_fresh_reset'
+      })
+    });
+    const data = await res.json();
+    const backupDir = data.backup && data.backup.backup_dir ? ` · ${data.backup.backup_dir}` : '';
+    flash((data.message || 'backup reset ok') + backupDir, !!data.ok);
     await refresh();
   } catch (error) {
     flash(error.message, false);

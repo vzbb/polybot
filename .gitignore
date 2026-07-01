@@ -6,6 +6,8 @@ logs/
 sessions/
 signals_out/
 trade_commands/
+backups/
+data/
 *.jsonl
 tmp-dashboard-*.png
 
@@ -13,7 +15,13 @@ tmp-dashboard-*.png
 .bot_pid
 .env
 .env.*
+*.env
+*.key
+*wallet*
+!*.env.example
 
 node_modules/
 dist/
 build/
+.coverage
+htmlcov/

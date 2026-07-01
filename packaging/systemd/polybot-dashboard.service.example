@@ -1,0 +1,18 @@
+[Unit]
+Description=Polymarket Bot Dashboard (quarantined dry-run lab)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/polymarket-bot
+EnvironmentFile=-/etc/polymarket-bot/env
+Environment=POLYBOT_RUNTIME_DIR=/var/lib/polymarket-bot
+ExecStart=/opt/polymarket-bot/.venv/bin/python dashboard.py --host 0.0.0.0 --port 8765
+Restart=on-failure
+RestartSec=5
+User=polybot
+Group=polybot
+
+[Install]
+WantedBy=multi-user.target

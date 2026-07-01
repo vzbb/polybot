@@ -10,10 +10,12 @@ import json
 import logging
 import os
 import signal
+import shutil
 import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import suppress
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -32,8 +34,8 @@ from strategy_presets import (
     build_strategy_comparison,
     StrategyPreset,
 )
-from strategy_learner import build_learning_summary, session_learning_stats
-from strategy_arena import build_arena_summary, reset_arena_state
+from strategy_learner import build_learning_summary, reset_learning_episode, session_learning_stats
+from strategy_arena import build_arena_summary, reset_arena_state, start_new_arena_episode
 
 # ── Paths ───────────────────────────────────────────────────────
 ROOT = PROJECT_ROOT
@@ -48,9 +50,28 @@ PID_FILE = ROOT / ".bot_pid"
 ISRAEL_DASHBOARD_FILE = ROOT / "trade_commands" / "israel_dashboard.json"
 LATEST_COMMANDS_FILE = ROOT / "trade_commands" / "latest_commands.json"
 LATEST_DECISION_FILE = SIGNALS_DIR / "latest_trade_decision.json"
-DRY_RUN_INTERVAL_SECONDS = 12
+DRY_RUN_INTERVAL_SECONDS = 4
 
 PAPER_DB = Path(os.path.expanduser("~/.pm-trader/default/paper.db"))
+BACKUP_DIR = ROOT / "backups" / "runtime"
+RUNTIME_BACKUP_PATHS = (
+    ("dashboard_state", STATE_FILE),
+    ("dry_run_learning", ROOT / "sessions" / "dry_run_learning.json"),
+    ("dry_run_learning_events", ROOT / "sessions" / "dry_run_learning_events.jsonl"),
+    ("episode_events", ROOT / "sessions" / "episode_events.jsonl"),
+    ("learning_summary", ROOT / "sessions" / "learning_summary.json"),
+    ("pulse_tuner", ROOT / "sessions" / "pulse_tuner.json"),
+    ("strategy_arena", ROOT / "sessions" / "strategy_arena.json"),
+    ("strategy_arena_events", ROOT / "sessions" / "strategy_arena_events.jsonl"),
+    ("runs", ROOT / "sessions" / "runs.json"),
+    ("trade_history", ROOT / "trade_history.jsonl"),
+    ("scalp_history", ROOT / "scalp_history.jsonl"),
+    ("latest_commands", ROOT / "trade_commands" / "latest_commands.json"),
+    ("commands_history", ROOT / "trade_commands" / "commands_history.jsonl"),
+    ("latest_signals", ROOT / "signals_out" / "latest_signals.json"),
+    ("latest_trade_decision", ROOT / "signals_out" / "latest_trade_decision.json"),
+    ("paper_db", PAPER_DB),
+)
 
 def classify_headline_openrouter(
     headline: str,
@@ -235,6 +256,194 @@ def save_state(state: dict):
     """Persist dashboard state."""
     with open(STATE_FILE, "w") as f:
         json.dump(state, f, indent=2)
+
+
+def _clear_path(path: Path) -> None:
+    with suppress(FileNotFoundError, IsADirectoryError, OSError):
+        path.unlink()
+
+
+def _truncate_json_file(path: Path, empty_payload) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(empty_payload, f, indent=2)
+
+
+def _optional_float(value, default: Optional[float] = None) -> Optional[float]:
+    if value is None or value == "":
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _optional_bool(value, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return str(value).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _backup_destination(root: Path, label: str, source: Path) -> Path:
+    try:
+        relative = source.resolve().relative_to(ROOT.resolve())
+        return root / relative
+    except ValueError:
+        suffix = source.name or label
+        return root / "external" / f"{label}_{suffix}"
+
+
+def create_runtime_backup(reason: str = "manual") -> dict:
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup_root = BACKUP_DIR / timestamp
+    backup_root.mkdir(parents=True, exist_ok=True)
+
+    copied = []
+    missing = []
+    errors = []
+    for label, source in RUNTIME_BACKUP_PATHS:
+        try:
+            if not source.exists() or not source.is_file():
+                missing.append({"label": label, "path": str(source)})
+                continue
+            destination = _backup_destination(backup_root, label, source)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(source, destination)
+            copied.append({
+                "label": label,
+                "source": str(source),
+                "backup": str(destination),
+                "bytes": destination.stat().st_size,
+            })
+        except OSError as exc:
+            errors.append({"label": label, "path": str(source), "error": str(exc)})
+
+    manifest = {
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "reason": reason,
+        "root": str(ROOT),
+        "backup_dir": str(backup_root),
+        "copied": copied,
+        "missing": missing,
+        "errors": errors,
+    }
+    with open(backup_root / "manifest.json", "w") as f:
+        json.dump(manifest, f, indent=2)
+    return manifest
+
+
+def _table_names(conn: sqlite3.Connection) -> set[str]:
+    rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+    return {str(row[0]) for row in rows}
+
+
+def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
+    rows = conn.execute(f"PRAGMA table_info({table_name})").fetchall()
+    return {str(row[1]) for row in rows}
+
+
+def reset_paper_db(bankroll: float) -> dict:
+    if not PAPER_DB.exists():
+        return {"ok": True, "skipped": True, "reason": "paper db missing"}
+
+    conn = sqlite3.connect(str(PAPER_DB))
+    try:
+        tables = _table_names(conn)
+        deleted_tables = []
+        for table_name in ("trades", "positions", "orders", "fills"):
+            if table_name in tables:
+                conn.execute(f"DELETE FROM {table_name}")
+                deleted_tables.append(table_name)
+
+        account_reset = False
+        if "account" in tables:
+            columns = _table_columns(conn, "account")
+            assignments = []
+            values = []
+            if "cash" in columns:
+                assignments.append("cash = ?")
+                values.append(float(bankroll))
+            if "starting_balance" in columns:
+                assignments.append("starting_balance = ?")
+                values.append(float(bankroll))
+            if "updated_at" in columns:
+                assignments.append("updated_at = ?")
+                values.append(datetime.now(timezone.utc).isoformat())
+            if assignments:
+                conn.execute(f"UPDATE account SET {', '.join(assignments)}", values)
+                account_reset = True
+
+        conn.commit()
+        return {
+            "ok": True,
+            "skipped": False,
+            "deleted_tables": deleted_tables,
+            "account_reset": account_reset,
+        }
+    finally:
+        conn.close()
+
+
+def reset_runtime_state(
+    bankroll: float,
+    *,
+    clear_paper_db: bool = False,
+    yolo_multiplier: Optional[float] = None,
+) -> dict:
+    """Reset learner, arena, sessions, and command/trade artifacts to a clean slate."""
+    # Stop the live loop first so it does not repopulate files while we clear them.
+    with suppress(Exception):
+        stop_bot()
+    time.sleep(1)
+
+    state = load_state()
+    state["session_active"] = False
+    state["session_run_number"] = 0
+    state["active_preset"] = ""
+    state["session_trades"] = 0
+    state["session_wins"] = 0
+    state["session_losses"] = 0
+    state["session_breakevens"] = 0
+    state["episode_resets"] = 0
+    state["last_episode_reset"] = None
+    state["session_bankroll_start"] = bankroll
+    state["session_bankroll_current"] = bankroll
+    save_state(state)
+
+    # Session and arena state used by the learner and bot orchestration.
+    _truncate_json_file(ROOT / "sessions" / "dry_run_learning.json", {"open_positions": [], "resolved_positions": [], "last_updated": None})
+    _truncate_json_file(ROOT / "sessions" / "strategy_arena.json", {"version": 1, "bankroll_start": bankroll, "created_at": datetime.now(timezone.utc).isoformat(), "last_updated": datetime.now(timezone.utc).isoformat(), "cycles": 0, "shared_learning": {"version": 1, "samples": 0, "wins": 0, "losses": 0, "pnl": 0.0, "broadcasts": 0, "by_setup": {}, "by_market": {}, "recent_wins": [], "last_updated": None, "legacy_position_ids": []}, "runs": {}})
+    _truncate_json_file(ROOT / "sessions" / "pulse_tuner.json", {})
+    _truncate_json_file(ROOT / "sessions" / "learning_summary.json", {})
+    _clear_path(ROOT / "sessions" / "dry_run_learning_events.jsonl")
+    _clear_path(ROOT / "sessions" / "strategy_arena_events.jsonl")
+    _clear_path(ROOT / "trade_history.jsonl")
+    _clear_path(ROOT / "scalp_history.jsonl")
+    _clear_path(ROOT / "trade_commands" / "commands_history.jsonl")
+    _clear_path(LATEST_COMMANDS_FILE)
+    _clear_path(LATEST_DECISION_FILE)
+    _clear_path(SIGNALS_FILE)
+    _clear_path(BALANCE_FILE)
+    _clear_path(ISRAEL_DASHBOARD_FILE)
+    paper_db_reset = None
+    if clear_paper_db:
+        paper_db_reset = reset_paper_db(bankroll)
+
+    # Reset experiment session bookkeeping separately from operational state.
+    save_sessions([])
+    arena = reset_arena_state(bankroll, yolo_multiplier=yolo_multiplier)
+
+    return {
+        "ok": True,
+        "message": "Fresh slate reset complete",
+        "bankroll": bankroll,
+        "arena": arena,
+        "paper_db_reset": paper_db_reset,
+    }
 
 
 def is_bot_alive(pid: int | None) -> bool:
@@ -772,9 +981,10 @@ def api_status():
 
     # Extract recent signal summaries
     signal_summaries = []
-    for s in signals.get("pulse_signals", [])[:12]:
+    merged_signals = (signals.get("pulse_signals", []) or []) + (signals.get("velocity_signals", []) or [])
+    for s in merged_signals[:12]:
         signal_summaries.append({
-            "type": s.get("signal_subtype") or "pulse",
+            "type": s.get("signal_subtype") or s.get("signal_type") or "signal",
             "market": s.get("slug", s.get("question", ""))[:60],
             "outcome": s.get("outcome", "Yes"),
             "price": s.get("price", s.get("new_price", 0)),
@@ -784,6 +994,10 @@ def api_status():
             "imbalance": s.get("book_imbalance", 0),
             "spread": s.get("spread", 0),
             "source": s.get("price_source", ""),
+            "trend_delta_pct": s.get("trend_delta_pct", 0),
+            "trend_slope_pct_per_min": s.get("trend_slope_pct_per_min", 0),
+            "trend_persistence": s.get("trend_persistence", 0),
+            "trend_sample_count": s.get("trend_sample_count", 0),
         })
 
     for c in read_latest_commands()[:10]:
@@ -818,6 +1032,8 @@ def api_status():
         "arena": arena,
         "signal_count": {
             "pulse": len(signals.get("pulse_signals", [])),
+            "velocity": len(signals.get("velocity_signals", [])),
+            "tradeable": len(merged_signals),
         },
         "open_positions": open_positions[:12],
         "strategy_session": {
@@ -994,6 +1210,202 @@ def api_force_scan():
     return jsonify(result)
 
 
+@app.route("/api/control/new-episode", methods=["POST"])
+def api_new_episode():
+    """Reset bot bankrolls and start a fresh episode without wiping learned memory."""
+    data = request.get_json(silent=True) or {}
+    state = sync_active_session_state(load_state())
+    preset_name = state.get("active_preset") or "pulse"
+    dry_run = bool(state.get("dry_run", True))
+    was_running = is_bot_alive(state.get("supervisor_pid") or state.get("pid"))
+    restart_bot = data.get("restart_bot")
+    if restart_bot is None:
+        restart_bot = was_running
+    else:
+        restart_bot = bool(restart_bot)
+
+    from logger import ScalpLogger
+
+    current_run_number = state.get("session_run_number", 0)
+    previous_start_bankroll = float(state.get("session_bankroll_start", float(BANKROLL)))
+    current_bankroll = float(
+        state.get(
+            "session_bankroll_current",
+            previous_start_bankroll,
+        )
+    )
+    new_bankroll = float(data.get("bankroll", float(BANKROLL)))
+    current_trades = int(state.get("session_trades", 0) or 0)
+    current_wins = int(state.get("session_wins", 0) or 0)
+    current_losses = int(state.get("session_losses", 0) or 0)
+    current_breakevens = int(state.get("session_breakevens", 0) or 0)
+    yolo_multiplier = _optional_float(data.get("yolo_multiplier", data.get("yolo")))
+
+    ended_session = None
+    if state.get("session_active") and current_run_number:
+        ended_session = ScalpLogger.end_session(
+            run_number=current_run_number,
+            ending_balance=current_bankroll,
+            trade_count=current_trades,
+            wins=current_wins,
+            losses=current_losses,
+        )
+
+    if was_running:
+        stop_bot()
+
+    arena = start_new_arena_episode(
+        new_bankroll,
+        preserve_memory=True,
+        yolo_multiplier=yolo_multiplier,
+    )
+    learning_reset = reset_learning_episode(preserve_models=True)
+    session = ScalpLogger.start_session(preset_name, new_bankroll)
+    sessions = load_sessions()
+    for saved_session in sessions:
+        if saved_session.get("run_number") == current_run_number:
+            saved_session["reset_reason"] = "manual_episode_reset"
+        if saved_session.get("run_number") == session["run_number"]:
+            saved_session["start_reason"] = "manual_episode_reset"
+            saved_session["arena_episode_number"] = arena.get("episode_number")
+    save_sessions(sessions)
+
+    state = load_state()
+    state.update({
+        "session_active": True,
+        "session_run_number": session["run_number"],
+        "active_preset": preset_name,
+        "session_bankroll_start": new_bankroll,
+        "session_bankroll_current": new_bankroll,
+        "session_trades": 0,
+        "session_wins": 0,
+        "session_losses": 0,
+        "session_breakevens": 0,
+        "episode_resets": int(state.get("episode_resets", 0) or 0) + 1,
+        "last_episode_reset": {
+            "event": "manual_episode_reset",
+            "reason": "manual",
+            "previous_run_number": current_run_number,
+            "new_run_number": session["run_number"],
+            "starting_bankroll": previous_start_bankroll,
+            "ending_bankroll": current_bankroll,
+            "new_bankroll": new_bankroll,
+            "arena_episode_number": arena.get("episode_number"),
+            "yolo_multiplier": yolo_multiplier,
+            "trades": current_trades,
+            "wins": current_wins,
+            "losses": current_losses,
+            "breakevens": current_breakevens,
+            "pnl": round(current_bankroll - previous_start_bankroll, 4),
+            "reset_count": int(state.get("episode_resets", 0) or 0) + 1,
+        },
+    })
+    save_state(state)
+
+    restarted = False
+    restart_error = None
+    if restart_bot:
+        start_result = start_bot(dry_run=dry_run)
+        restarted = bool(start_result.get("ok"))
+        if not restarted:
+            restart_error = start_result.get("error", "failed to restart controller")
+
+    message = f"Started Run {session['run_number']} with fresh bankroll ${new_bankroll:.2f}"
+    if ended_session:
+        message = f"Ended Run {ended_session['run_number']} and reset arena for Run {session['run_number']}"
+    if yolo_multiplier is not None:
+        message += f" · yolo {float(yolo_multiplier):.2f}x"
+    if restarted:
+        message += " · controller restarted"
+    elif restart_bot:
+        message += f" · restart failed: {restart_error}"
+
+    return jsonify({
+        "ok": True,
+        "session": session,
+        "ended_session": ended_session,
+        "arena": arena,
+        "learning_reset": learning_reset,
+        "restarted": restarted,
+        "restart_error": restart_error,
+        "message": message,
+    })
+
+
+@app.route("/api/control/backup-reset", methods=["POST"])
+def api_backup_reset():
+    """Back up runtime learning/history files, wipe runtime state, and optionally restart."""
+    data = request.get_json(silent=True) or {}
+    bankroll = float(data.get("bankroll", float(BANKROLL)))
+    yolo_multiplier = _optional_float(data.get("yolo_multiplier", data.get("yolo")))
+    clear_paper_db = _optional_bool(data.get("clear_paper_db"), True)
+    restart_bot = _optional_bool(data.get("restart_bot"), True)
+    dry_run = _optional_bool(data.get("dry_run"), True)
+    reason = str(data.get("reason") or "manual_backup_reset")
+    preset_name = str(data.get("preset") or "pulse")
+
+    backup = create_runtime_backup(reason=reason)
+    result = reset_runtime_state(
+        bankroll,
+        clear_paper_db=clear_paper_db,
+        yolo_multiplier=yolo_multiplier,
+    )
+
+    from logger import ScalpLogger
+
+    session = ScalpLogger.start_session(preset_name, bankroll)
+    state = load_state()
+    state.update({
+        "session_active": True,
+        "session_run_number": session["run_number"],
+        "active_preset": preset_name,
+        "session_bankroll_start": bankroll,
+        "session_bankroll_current": bankroll,
+        "session_trades": 0,
+        "session_wins": 0,
+        "session_losses": 0,
+        "session_breakevens": 0,
+        "episode_resets": 0,
+        "last_episode_reset": {
+            "event": "backup_fresh_reset",
+            "reason": reason,
+            "new_run_number": session["run_number"],
+            "new_bankroll": bankroll,
+            "arena_episode_number": (result.get("arena") or {}).get("episode_number"),
+            "yolo_multiplier": yolo_multiplier,
+            "backup_dir": backup.get("backup_dir"),
+            "paper_db_reset": result.get("paper_db_reset"),
+        },
+    })
+    save_state(state)
+
+    restarted = False
+    restart_error = None
+    if restart_bot:
+        start_result = start_bot(dry_run=dry_run)
+        restarted = bool(start_result.get("ok"))
+        if not restarted:
+            restart_error = start_result.get("error", "failed to restart controller")
+
+    message = f"Backed up runtime state and started fresh Run {session['run_number']} at ${bankroll:.2f}"
+    if yolo_multiplier is not None:
+        message += f" · yolo {float(yolo_multiplier):.2f}x"
+    if restarted:
+        message += " · controller restarted"
+    elif restart_bot:
+        message += f" · restart failed: {restart_error}"
+
+    return jsonify({
+        "ok": True,
+        "backup": backup,
+        "reset": result,
+        "session": session,
+        "restarted": restarted,
+        "restart_error": restart_error,
+        "message": message,
+    })
+
+
 # ── Strategy Experimentation API ─────────────────────────────────
 
 @app.route("/api/strategy/presets")
@@ -1161,9 +1573,10 @@ def api_strategy_arena_reset():
     """Reset the side-by-side strategy arena."""
     data = request.get_json(silent=True) or {}
     bankroll = data.get("bankroll", float(BANKROLL))
+    yolo_multiplier = _optional_float(data.get("yolo_multiplier", data.get("yolo")))
     return jsonify({
         "ok": True,
-        "arena": reset_arena_state(float(bankroll)),
+        "arena": reset_arena_state(float(bankroll), yolo_multiplier=yolo_multiplier),
         "message": "Strategy arena reset",
     })
 
@@ -1205,23 +1618,13 @@ def api_strategy_session_update():
 @app.route("/api/strategy/session/reset", methods=["POST"])
 def api_strategy_session_reset():
     """Reset all session data."""
-    state = load_state()
-    state["session_active"] = False
-    state["session_run_number"] = 0
-    state["session_trades"] = 0
-    state["session_wins"] = 0
-    state["session_losses"] = 0
-    state["session_breakevens"] = 0
-    state["episode_resets"] = 0
-    state["last_episode_reset"] = None
-    state["session_bankroll_current"] = state.get("session_bankroll_start", float(BANKROLL))
-    save_state(state)
-
-    # Also clear sessions file
-    save_sessions([])
-    reset_arena_state(float(state.get("session_bankroll_start", float(BANKROLL))))
-
-    return jsonify({"ok": True, "message": "All session and arena data reset"})
+    bankroll = float(load_state().get("session_bankroll_start", float(BANKROLL)))
+    result = reset_runtime_state(bankroll)
+    return jsonify({
+        "ok": True,
+        "message": result["message"],
+        "bankroll": bankroll,
+    })
 
 
 # ── Main ────────────────────────────────────────────────────────

@@ -3,9 +3,31 @@ name = "polymarket-bot"
 version = "0.1.0"
 description = "Dry-run Polymarket CLOB v2 strategy arena and dashboard"
 requires-python = ">=3.11"
+dependencies = [
+  "flask>=3.0",
+  "httpx>=0.27",
+  "py-clob-client>=0.23",
+]
+
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "ruff>=0.5",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src/polybot"]
+testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 120

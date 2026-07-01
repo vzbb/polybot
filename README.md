@@ -2,6 +2,18 @@
 
 Dry-run Polymarket CLOB v2 strategy lab with a Flask dashboard and side-by-side simulated strategy bots.
 
+## Status
+
+This repository is quarantined as `NEEDS SERIOUS HELP`. Do not treat it as production trading software.
+
+Start with:
+
+- [Repository status](REPO_STATUS.md)
+- [Timing and exit audit](docs/audits/timing-exit-audit.md)
+- [Signal and gating audit](docs/audits/signal-gating-audit.md)
+- [State and data hygiene audit](docs/audits/state-data-hygiene-audit.md)
+- [Repo and product structure audit](docs/audits/repo-product-structure-audit.md)
+
 ## Current Architecture
 
 This project intentionally uses one controller process and many independent arena bots.
@@ -40,7 +52,23 @@ python3 unified_runner.py --dry-run
 python3 unified_runner.py --daemon --interval 12 --dry-run
 python3 unified_runner.py --status
 python3 -m py_compile src/polybot/*.py
+scripts/dev-check.sh
 ```
+
+Clear local runtime state:
+
+```bash
+scripts/clean-runtime.sh --yes
+```
+
+## Developer Docs
+
+- [Repository status](REPO_STATUS.md)
+- [Legacy primitive audit](docs/legacy-primitive-audit.md)
+- [Strategy architecture](docs/strategy-architecture.md)
+- [Instruction manual](docs/instruction-manual.md)
+- [LLM pilot feasibility](docs/llm-pilot-feasibility.md)
+- [Developer on-ramp](docs/developer-onramp.md)
 
 ## API
 

@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import defaultdict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from urllib.parse import urlencode
@@ -24,12 +24,26 @@ SESSIONS_DIR = ROOT / "sessions"
 LEARNING_STATE_FILE = SESSIONS_DIR / "dry_run_learning.json"
 LEARNING_EVENTS_FILE = SESSIONS_DIR / "dry_run_learning_events.jsonl"
 LEARNING_SUMMARY_FILE = SESSIONS_DIR / "learning_summary.json"
+ARENA_STATE_FILE = SESSIONS_DIR / "strategy_arena.json"
 
 DEFAULT_HOLD_SECONDS = 600
 DEFAULT_STRATEGY_HOLD_SECONDS = 180
+MAX_HOLD_MULTIPLIER = 12
+MIN_MAX_HOLD_SECONDS = 45
+MAX_MAX_HOLD_SECONDS = 600
+MIN_REVIEW_PROFIT_PCT = 0.02
+MAX_REVIEW_PROFIT_PCT = 0.08
+MICRO_PROFIT_MIN_USD = 0.003
+MICRO_PROFIT_MAX_USD = 0.08
+MICRO_PROFIT_FRACTION = 0.00018
+TRAILING_PROFIT_RETAIN_FRACTION = 0.55
+STALL_LOSS_REVIEW_MIN = 18
+STALL_FLAT_REVIEW_MIN = 36
 REENTRY_COOLDOWN_SECONDS = 180
 MAX_RESOLVED_POSITIONS = 1500
 ROLLING_WINDOW_RESOLVED = 60
+MAX_SHARED_BUCKETS = 250
+MAX_SHARED_LEGACY_IDS = 1500
 SIZE_MODEL_LR = 0.04
 SIZE_MODEL_MAX_WEIGHT = 2.0
 TARGET_BANKROLL_PNL_PER_MIN = float(TARGET_HOURLY_PROFIT_USD) / (float(BANKROLL) * 60.0)
@@ -78,6 +92,36 @@ def _save_state(state: dict) -> None:
         json.dump(state, f, indent=2)
 
 
+def reset_learning_episode(preserve_models: bool = True) -> dict:
+    """Clear active learner positions for a fresh episode while keeping fitted models."""
+    previous = _load_state()
+    next_state = {
+        "open_positions": [],
+        "resolved_positions": [],
+        "last_updated": None,
+        "episode_resets": int(previous.get("episode_resets", 0) or 0) + 1,
+    }
+    if preserve_models:
+        for key in ("size_math", "policy_math", "shared_learning"):
+            if key in previous:
+                next_state[key] = previous[key]
+    _save_state(next_state)
+    _append_event(
+        "learning_episode_reset",
+        {
+            "preserve_models": preserve_models,
+            "previous_open": len(previous.get("open_positions", []) or []),
+            "previous_resolved": len(previous.get("resolved_positions", []) or []),
+        },
+    )
+    return {
+        "ok": True,
+        "open_positions": 0,
+        "resolved_positions": 0,
+        "preserve_models": preserve_models,
+    }
+
+
 def _append_event(event_type: str, payload: dict) -> None:
     SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
     event = {
@@ -106,6 +150,167 @@ def _as_float(value, default: float = 0.0) -> float:
         return default
 
 
+def _clamp(value: float, low: float, high: float) -> float:
+    return max(low, min(high, value))
+
+
+def _bucket_label(value: float, cuts: tuple[float, ...], labels: tuple[str, ...]) -> str:
+    for cut, label in zip(cuts, labels):
+        if value <= cut:
+            return label
+    return labels[-1]
+
+
+def _record_bool(record: dict, key: str) -> bool:
+    metadata = record.get("metadata") or {}
+    return bool(record.get(key) or metadata.get(key))
+
+
+def _record_value(record: dict, key: str, default=0.0):
+    metadata = record.get("metadata") or {}
+    return record.get(key, metadata.get(key, default))
+
+
+def _shared_setup_key(record: dict) -> str:
+    subtype = str(_record_value(record, "signal_subtype", _record_value(record, "scanner_signal_subtype", "unknown")) or "unknown").lower()
+    direction_model = str(_record_value(record, "direction_model", "unknown") or "unknown").lower()
+    side = str(record.get("side_outcome") or record.get("outcome") or "").strip().lower() or "unknown"
+    probe = "probe" if _record_bool(record, "near_breakeven_pressure_probe") else "edge"
+    spread_cost = _as_float(_record_value(record, "spread_cost_pct", 0.0), 0.0)
+    pressure = abs(_as_float(_record_value(record, "book_pressure_score", 0.0), 0.0))
+    price = _as_float(record.get("entry_price", record.get("price", 0.0)), 0.0)
+    spread_bucket = _bucket_label(spread_cost, (0.15, 0.35, 1.0), ("micro", "tight", "wide", "toxic"))
+    pressure_bucket = _bucket_label(pressure, (0.35, 0.75, 1.25), ("lowp", "midp", "highp", "extp"))
+    price_bucket = _bucket_label(price, (0.15, 0.35, 0.70), ("cheap", "mid", "core", "high"))
+    return "|".join((subtype, direction_model, side, probe, spread_bucket, pressure_bucket, price_bucket))
+
+
+def _shared_market_key(record: dict) -> str:
+    slug = str(record.get("market_slug") or record.get("slug") or "unknown").lower()
+    side = str(record.get("side_outcome") or record.get("outcome") or "unknown").strip().lower()
+    return f"{slug}|{side}"
+
+
+def _blank_shared_learning() -> dict:
+    return {
+        "version": 1,
+        "samples": 0,
+        "wins": 0,
+        "losses": 0,
+        "pnl": 0.0,
+        "broadcasts": 0,
+        "by_setup": {},
+        "by_market": {},
+        "recent_wins": [],
+        "last_updated": None,
+        "legacy_position_ids": [],
+    }
+
+
+def _ensure_shared_learning(state: dict) -> dict:
+    shared = state.setdefault("shared_learning", _blank_shared_learning())
+    shared.setdefault("version", 1)
+    shared.setdefault("samples", 0)
+    shared.setdefault("wins", 0)
+    shared.setdefault("losses", 0)
+    shared.setdefault("pnl", 0.0)
+    shared.setdefault("broadcasts", 0)
+    shared.setdefault("by_setup", {})
+    shared.setdefault("by_market", {})
+    shared.setdefault("recent_wins", [])
+    shared.setdefault("last_updated", None)
+    shared.setdefault("legacy_position_ids", [])
+    return shared
+
+
+def _update_shared_bucket(bucket: dict, position: dict, now: datetime) -> None:
+    pnl = _as_float(position.get("pnl"), 0.0)
+    bucket["samples"] = int(bucket.get("samples", 0) or 0) + 1
+    bucket["wins"] = int(bucket.get("wins", 0) or 0) + (1 if pnl > 0 else 0)
+    bucket["losses"] = int(bucket.get("losses", 0) or 0) + (1 if pnl < 0 else 0)
+    bucket["pnl"] = round(_as_float(bucket.get("pnl"), 0.0) + pnl, 4)
+    bucket["avg_pnl"] = round(bucket["pnl"] / max(int(bucket.get("samples", 0) or 0), 1), 4)
+    bucket["last_updated"] = _iso(now)
+    bucket["last_profile"] = position.get("arena_profile") or position.get("pulse_profile") or "legacy"
+    bucket["last_market_slug"] = position.get("market_slug", "")
+    bucket["last_outcome"] = position.get("side_outcome") or position.get("outcome") or ""
+
+
+def _trim_shared_buckets(shared: dict) -> None:
+    for name in ("by_setup", "by_market"):
+        buckets = shared.get(name) or {}
+        if len(buckets) <= MAX_SHARED_BUCKETS:
+            continue
+        ranked = sorted(
+            buckets.items(),
+            key=lambda item: (int(item[1].get("samples", 0) or 0), abs(_as_float(item[1].get("pnl"), 0.0))),
+            reverse=True,
+        )
+        shared[name] = dict(ranked[:MAX_SHARED_BUCKETS])
+
+
+def _record_legacy_positions_to_arena_shared(positions: list[dict], now: datetime) -> int:
+    valid = [
+        p for p in positions
+        if _pricing_valid(p)
+        and not _record_bool(p, "book_pressure_probe_only")
+        and not _record_bool(p, "probe_fallback")
+    ]
+    if not valid:
+        return 0
+    try:
+        state = json.loads(ARENA_STATE_FILE.read_text()) if ARENA_STATE_FILE.exists() else {"shared_learning": _blank_shared_learning()}
+    except (json.JSONDecodeError, OSError):
+        return 0
+
+    shared = _ensure_shared_learning(state)
+    legacy_ids = [str(x) for x in shared.get("legacy_position_ids", []) if x]
+    seen = set(legacy_ids)
+    added = 0
+    for position in valid:
+        position_id = str(position.get("id") or position.get("position_key") or "")
+        if not position_id or position_id in seen:
+            continue
+        seen.add(position_id)
+        legacy_ids.append(position_id)
+        added += 1
+
+        pnl = _as_float(position.get("pnl"), 0.0)
+        shared["samples"] = int(shared.get("samples", 0) or 0) + 1
+        shared["wins"] = int(shared.get("wins", 0) or 0) + (1 if pnl > 0 else 0)
+        shared["losses"] = int(shared.get("losses", 0) or 0) + (1 if pnl < 0 else 0)
+        shared["pnl"] = round(_as_float(shared.get("pnl"), 0.0) + pnl, 4)
+
+        setup_key = _shared_setup_key(position)
+        market_key = _shared_market_key(position)
+        _update_shared_bucket(shared["by_setup"].setdefault(setup_key, {}), position, now)
+        _update_shared_bucket(shared["by_market"].setdefault(market_key, {}), position, now)
+
+        if pnl > 0:
+            wins = shared.setdefault("recent_wins", [])
+            wins.append({
+                "timestamp": _iso(now),
+                "profile": position.get("pulse_profile") or "legacy",
+                "market_slug": position.get("market_slug", ""),
+                "outcome": position.get("side_outcome") or position.get("outcome") or "",
+                "pnl": round(pnl, 4),
+                "return_pct": position.get("return_pct"),
+                "setup_key": setup_key,
+                "source": "legacy",
+            })
+            shared["recent_wins"] = wins[-20:]
+
+    if not added:
+        return 0
+
+    shared["legacy_position_ids"] = legacy_ids[-MAX_SHARED_LEGACY_IDS:]
+    shared["last_updated"] = _iso(now)
+    _trim_shared_buckets(shared)
+    ARENA_STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    ARENA_STATE_FILE.write_text(json.dumps(state, indent=2))
+    return added
+
+
 def _outcome_key(outcome: str) -> str:
     return str(outcome or "").strip().lower()
 
@@ -115,6 +320,22 @@ def _pricing_valid(position: dict) -> bool:
         str(position.get("exit_price_source") or "") in EXECUTABLE_EXIT_SOURCES
         and str(position.get("exit_price_type") or "") in EXECUTABLE_EXIT_TYPES
     )
+
+
+def _stop_return_pct(position: dict, exit_price: float, entry_price: float, direction: int) -> tuple[float, Optional[float]]:
+    """Measure adverse movement without counting the entry bid/ask spread as a stop loss."""
+    metadata = position.get("metadata") or {}
+    side = str(position.get("action") or "buy").lower()
+    baseline_key = "best_bid" if side == "buy" else "best_ask"
+    baseline = _as_float(position.get("entry_exit_baseline"), 0.0)
+    if baseline <= 0:
+        baseline = _as_float(metadata.get(baseline_key), 0.0)
+    if baseline <= 0:
+        return (
+            ((exit_price - entry_price) / entry_price * 100 * direction) if entry_price > 0 else 0.0,
+            None,
+        )
+    return ((exit_price - baseline) / baseline * 100 * direction), baseline
 
 
 def _command_signal_type(command: dict) -> str:
@@ -143,6 +364,147 @@ def _hold_seconds_for_command(command: dict, preset_name: str = "") -> int:
     preset = get_preset_by_name(preset_name) if preset_name else None
     parsed = parse_hold_seconds(preset.hold_time) if preset else None
     return parsed or DEFAULT_HOLD_SECONDS
+
+
+def _max_hold_seconds_for_command(command: dict, hold_seconds: int) -> int:
+    metadata = command.get("metadata") or {}
+    configured = command.get("max_hold_seconds") or metadata.get("max_hold_seconds")
+    if configured:
+        return max(hold_seconds, int(_as_float(configured, hold_seconds)))
+    return min(
+        MAX_MAX_HOLD_SECONDS,
+        max(MIN_MAX_HOLD_SECONDS, int(round(hold_seconds * MAX_HOLD_MULTIPLIER))),
+    )
+
+
+def _max_resolve_after(position: dict) -> Optional[datetime]:
+    explicit = _parse_dt(position.get("max_resolve_after"))
+    if explicit:
+        return explicit
+    opened_at = _parse_dt(position.get("opened_at"))
+    if not opened_at:
+        return None
+    hold_seconds = int(_as_float(position.get("hold_seconds"), DEFAULT_HOLD_SECONDS))
+    max_hold_seconds = int(_as_float(position.get("max_hold_seconds"), _max_hold_seconds_for_command({}, hold_seconds)))
+    return datetime.fromtimestamp(opened_at.timestamp() + max_hold_seconds, timezone.utc)
+
+
+def _review_profit_threshold(take_profit_pct: float) -> float:
+    if take_profit_pct <= 0:
+        return MIN_REVIEW_PROFIT_PCT
+    return max(MIN_REVIEW_PROFIT_PCT, min(MAX_REVIEW_PROFIT_PCT, take_profit_pct * 0.35))
+
+
+def _micro_profit_usd(position: dict) -> float:
+    amount = _as_float(position.get("amount_usd"), 0.0)
+    return round(max(MICRO_PROFIT_MIN_USD, min(MICRO_PROFIT_MAX_USD, amount * MICRO_PROFIT_FRACTION)), 4)
+
+
+def _track_unrealized(position: dict, pnl: float, return_pct: float, stop_return_pct: float, now: datetime) -> None:
+    best_pnl = _as_float(position.get("best_unrealized_pnl"), pnl)
+    best_return = _as_float(position.get("best_return_pct"), return_pct)
+    if pnl >= best_pnl:
+        position["best_unrealized_pnl"] = round(pnl, 4)
+        position["best_return_pct"] = round(return_pct, 4)
+        position["best_unrealized_at"] = _iso(now)
+    else:
+        position["best_unrealized_pnl"] = round(best_pnl, 4)
+        position["best_return_pct"] = round(best_return, 4)
+    if pnl > 0:
+        position["positive_review_count"] = int(position.get("positive_review_count", 0) or 0) + 1
+        position["last_profitable_at"] = _iso(now)
+    else:
+        position["positive_review_count"] = 0
+    position["last_unrealized_pnl"] = round(pnl, 4)
+    position["last_return_pct"] = round(return_pct, 2)
+    position["last_stop_return_pct"] = round(stop_return_pct, 2)
+    position["last_review_at"] = _iso(now)
+
+
+def _profit_exit_reason(position: dict, pnl: float, return_pct: float, due: bool) -> str:
+    floor = _micro_profit_usd(position)
+    if pnl >= floor and return_pct > 0:
+        return "micro_take_profit"
+    best_pnl = _as_float(position.get("best_unrealized_pnl"), 0.0)
+    if due and best_pnl >= floor and pnl > 0 and pnl <= best_pnl * TRAILING_PROFIT_RETAIN_FRACTION:
+        return "trailing_profit_lock"
+    return ""
+
+
+def _position_risk_context(position: dict) -> tuple[str, float, float]:
+    metadata = position.get("metadata") or {}
+    tier = str(position.get("risk_tier") or metadata.get("risk_tier") or "balanced").lower()
+    yolo = _clamp(_as_float(position.get("yolo_multiplier", metadata.get("yolo_multiplier", 1.0)), 1.0), 0.35, 3.75)
+    tier_multiplier = {
+        "cautious": 0.70,
+        "balanced": 1.00,
+        "aggressive": 1.45,
+        "yolo": 2.20,
+    }.get(tier, 1.0)
+    patience = _clamp((yolo ** 0.75) * tier_multiplier, 0.45, 4.75)
+    return tier, yolo, patience
+
+
+def _bot_exit_policy(
+    position: dict,
+    *,
+    return_pct: float,
+    stop_return_pct: float,
+    take_profit_pct: float,
+    stop_loss_pct: float,
+    due: bool,
+    max_due: bool,
+) -> str:
+    if not due:
+        return ""
+
+    tier, yolo, patience = _position_risk_context(position)
+    review_count = int(position.get("review_count", 0) or 0)
+    loss_cut_pct = max(
+        0.06,
+        min(0.85, (stop_loss_pct if stop_loss_pct > 0 else 0.16) * (0.80 + patience * 0.26)),
+    )
+    flat_band_pct = max(
+        0.015,
+        min(0.11, (take_profit_pct if take_profit_pct > 0 else 0.12) * (0.16 + min(patience, 3.0) * 0.045)),
+    )
+    loss_reviews = max(1, int(round(3 + patience * 4.5)))
+    flat_reviews = max(loss_reviews + 2, int(round(10 + patience * 7.0)))
+    position["last_exit_policy"] = {
+        "risk_tier": tier,
+        "yolo_multiplier": round(yolo, 4),
+        "patience": round(patience, 4),
+        "loss_cut_pct": round(loss_cut_pct, 4),
+        "flat_band_pct": round(flat_band_pct, 4),
+        "loss_reviews": loss_reviews,
+        "flat_reviews": flat_reviews,
+        "review_count": review_count,
+        "raw_return_pct": round(return_pct, 4),
+        "spread_adjusted_return_pct": round(stop_return_pct, 4),
+    }
+
+    if stop_return_pct <= -loss_cut_pct and review_count >= loss_reviews:
+        return "policy_cut_loss"
+    if max_due and stop_return_pct <= -max(0.03, loss_cut_pct * 0.25) and review_count >= max(1, loss_reviews // 2):
+        return "policy_cut_loss"
+    best_pnl = _as_float(position.get("best_unrealized_pnl"), 0.0)
+    if return_pct < 0 and best_pnl <= 0 and review_count >= loss_reviews:
+        return "capital_recycle_exit"
+    if return_pct == 0 and best_pnl <= 0 and review_count >= flat_reviews:
+        return "stale_no_edge_exit"
+    if max_due and return_pct < 0 and abs(stop_return_pct) <= flat_band_pct and review_count >= flat_reviews:
+        return "policy_bleed_exit"
+    if max_due and return_pct == 0 and abs(stop_return_pct) <= flat_band_pct and review_count >= flat_reviews:
+        return "policy_flat_exit"
+    return ""
+
+
+def _profit_exit_hit(exit_reason: str) -> bool:
+    return str(exit_reason or "") in {"take_profit", "micro_take_profit", "trailing_profit_lock", "review_profit"}
+
+
+def _loss_control_exit_hit(exit_reason: str) -> bool:
+    return str(exit_reason or "") in {"stop_loss", "policy_cut_loss", "policy_bleed_exit", "capital_recycle_exit", "stale_no_edge_exit"}
 
 
 def _position_key(command: dict, preset_name: str) -> str:
@@ -316,8 +678,8 @@ def _policy_math_features(position: dict) -> dict[str, float]:
     exit_reason = str(position.get("exit_reason") or "").lower()
     return {
         **features,
-        "take_profit_hit": 1.0 if exit_reason == "take_profit" else 0.0,
-        "stop_loss_hit": 1.0 if exit_reason == "stop_loss" else 0.0,
+        "take_profit_hit": 1.0 if _profit_exit_hit(exit_reason) else 0.0,
+        "stop_loss_hit": 1.0 if _loss_control_exit_hit(exit_reason) else 0.0,
         "positive_return": 1.0 if _as_float(position.get("return_pct"), 0.0) > 0 else 0.0,
         "negative_return": 1.0 if _as_float(position.get("return_pct"), 0.0) < 0 else 0.0,
     }
@@ -330,8 +692,8 @@ def _policy_math_targets(position: dict) -> dict[str, float]:
     bankroll_pct_per_min = (pnl / bankroll) / (hold_seconds / 60.0)
     win_flag = 1.0 if _as_float(position.get("pnl"), 0.0) > 0 else 0.0
     loss_flag = 1.0 if _as_float(position.get("pnl"), 0.0) < 0 else 0.0
-    take_profit_hit = 1.0 if str(position.get("exit_reason") or "").lower() == "take_profit" else 0.0
-    stop_loss_hit = 1.0 if str(position.get("exit_reason") or "").lower() == "stop_loss" else 0.0
+    take_profit_hit = 1.0 if _profit_exit_hit(str(position.get("exit_reason") or "").lower()) else 0.0
+    stop_loss_hit = 1.0 if _loss_control_exit_hit(str(position.get("exit_reason") or "").lower()) else 0.0
     objective_ratio = max(-1.0, min(1.0, bankroll_pct_per_min / TARGET_BANKROLL_PNL_PER_MIN))
     return {
         "hold_seconds": max(0.65, min(1.45, 1.0 + (objective_ratio * 0.15) + (0.10 * win_flag) - (0.10 * loss_flag) + (0.12 * take_profit_hit) - (0.12 * stop_loss_hit))),
@@ -585,6 +947,7 @@ def _position_from_command(command: dict, preset_name: str, now: datetime) -> Op
     bankroll_target_pnl_per_min = _as_float(command.get("target_bankroll_pnl_per_min"), 0.001)
 
     hold_seconds = _hold_seconds_for_command(command, preset_name)
+    max_hold_seconds = _max_hold_seconds_for_command(command, hold_seconds)
     opened_at = _iso(now)
     metadata = command.get("metadata") or {}
     tags = metadata.get("preset_tags") or {}
@@ -605,7 +968,10 @@ def _position_from_command(command: dict, preset_name: str, now: datetime) -> Op
         "tags": tags,
         "opened_at": opened_at,
         "resolve_after": _iso(datetime.fromtimestamp(now.timestamp() + hold_seconds, timezone.utc)),
+        "review_after": _iso(datetime.fromtimestamp(now.timestamp() + hold_seconds, timezone.utc)),
+        "max_resolve_after": _iso(datetime.fromtimestamp(now.timestamp() + max_hold_seconds, timezone.utc)),
         "hold_seconds": hold_seconds,
+        "max_hold_seconds": max_hold_seconds,
         "strategy_mode": command.get("strategy_mode", ""),
         "pulse_profile": command.get("pulse_profile", metadata.get("pulse_profile", "")),
         "direction_model": command.get("direction_model", metadata.get("direction_model", "")),
@@ -649,10 +1015,13 @@ def resolve_due_positions(now: Optional[datetime] = None) -> dict:
     still_open: list[dict] = []
     resolved_now: list[dict] = []
     unresolved_due = 0
+    held_reviews = 0
 
     for position in state.get("open_positions", []):
         due_at = _parse_dt(position.get("resolve_after"))
         due = bool(due_at and due_at <= now)
+        max_due_at = _max_resolve_after(position)
+        max_due = bool(max_due_at and max_due_at <= now)
 
         exit = _exit_quote(position, cache, quote_cache)
         exit_price = exit.get("price") if exit else None
@@ -669,26 +1038,79 @@ def resolve_due_positions(now: Optional[datetime] = None) -> dict:
         direction = 1 if side == "buy" else -1
         pnl = (exit_price - entry_price) * shares * direction
         return_pct = ((exit_price - entry_price) / entry_price * 100 * direction) if entry_price > 0 else 0.0
+        stop_return_pct, entry_exit_baseline = _stop_return_pct(position, exit_price, entry_price, direction)
         take_profit_pct = _as_float(position.get("take_profit_pct"), 0.0)
         stop_loss_pct = _as_float(position.get("stop_loss_pct"), 0.0)
+        review_profit_pct = _review_profit_threshold(take_profit_pct)
+        _track_unrealized(position, pnl, return_pct, stop_return_pct, now)
 
         exit_reason = ""
         if take_profit_pct > 0 and return_pct >= take_profit_pct:
             exit_reason = "take_profit"
-        elif stop_loss_pct > 0 and return_pct <= -stop_loss_pct:
+        elif (profit_reason := _profit_exit_reason(position, pnl, return_pct, due)):
+            exit_reason = profit_reason
+        elif stop_loss_pct > 0 and stop_return_pct <= -stop_loss_pct:
             exit_reason = "stop_loss"
-        elif due:
-            exit_reason = "hold_expired"
+        elif due and return_pct >= review_profit_pct:
+            exit_reason = "review_profit"
 
         if not exit_reason:
-            still_open.append(position)
-            continue
+            if due:
+                held_reviews += 1
+                position["last_review_at"] = _iso(now)
+                position["review_count"] = int(position.get("review_count", 0) or 0) + 1
+                position["last_review_reason"] = "held_for_exit_edge"
+                position["entry_exit_baseline"] = round(entry_exit_baseline, 6) if entry_exit_baseline else position.get("entry_exit_baseline")
+                if max_due_at:
+                    position["max_resolve_after"] = _iso(max_due_at)
+                exit_reason = _bot_exit_policy(
+                    position,
+                    return_pct=return_pct,
+                    stop_return_pct=stop_return_pct,
+                    take_profit_pct=take_profit_pct,
+                    stop_loss_pct=stop_loss_pct,
+                    due=due,
+                    max_due=max_due,
+                )
+                if exit_reason:
+                    position["last_review_reason"] = exit_reason
+                regime = str(
+                    position.get("strategy_mode")
+                    or position.get("strategy_family")
+                    or position.get("pulse_profile")
+                    or ""
+                ).lower()
+                direction_model = str(position.get("direction_model") or "").lower()
+                trend_like = regime in {"momentum", "trend_continuation"} or direction_model == "continuation"
+                extensions = int(_as_float(position.get("trend_hold_extensions"), 0))
+                favorable = return_pct > 0 and stop_return_pct > -max(0.03, stop_loss_pct * 0.5)
+                if not exit_reason and max_due and trend_like and favorable and extensions < 12:
+                    hold_window = max(int(_as_float(position.get("hold_seconds"), DEFAULT_HOLD_SECONDS)), 1)
+                    extra_seconds = max(hold_window, int(round(hold_window * 1.5)))
+                    position["trend_hold_extensions"] = extensions + 1
+                    position["max_resolve_after"] = _iso(max_due_at + timedelta(seconds=extra_seconds))
+                    position["last_review_reason"] = "trend_extension"
+                    still_open.append(position)
+                    continue
+            if not exit_reason:
+                if max_due:
+                    hold_window = max(int(_as_float(position.get("hold_seconds"), DEFAULT_HOLD_SECONDS)), 1)
+                    extension_seconds = max(hold_window, 30)
+                    position["adaptive_hold_extensions"] = int(position.get("adaptive_hold_extensions", 0) or 0) + 1
+                    position["max_resolve_after"] = _iso(now + timedelta(seconds=extension_seconds))
+                    position["last_review_reason"] = "policy_hold"
+                    still_open.append(position)
+                    continue
+                else:
+                    still_open.append(position)
+                    continue
 
         resolved = {
             **position,
             "status": "resolved",
             "exit_reason": exit_reason,
             "exit_time": _iso(now),
+            "resolved_at": _iso(now),
             "exit_price": round(exit_price, 6),
             "exit_price_type": exit.get("price_type") if exit else "",
             "exit_price_source": exit.get("source") if exit else "",
@@ -701,23 +1123,33 @@ def resolve_due_positions(now: Optional[datetime] = None) -> dict:
             "price_delta": round(exit_price - entry_price, 6),
             "pnl": round(pnl, 4),
             "return_pct": round(return_pct, 2),
+            "stop_return_pct": round(stop_return_pct, 2),
+            "entry_exit_baseline": round(entry_exit_baseline, 6) if entry_exit_baseline else None,
+            "best_unrealized_pnl": round(_as_float(position.get("best_unrealized_pnl"), pnl), 4),
+            "best_return_pct": round(_as_float(position.get("best_return_pct"), return_pct), 4),
+            "ever_profitable": _as_float(position.get("best_unrealized_pnl"), pnl) > 0,
+            "missed_profit_usd": round(max(0.0, _as_float(position.get("best_unrealized_pnl"), pnl) - max(pnl, 0.0)), 4),
             "win": pnl > 0,
         }
         resolved["pricing_valid"] = _pricing_valid(resolved)
         resolved_now.append(resolved)
 
-    if resolved_now or unresolved_due:
+    if resolved_now or unresolved_due or held_reviews:
         state["open_positions"] = still_open
         state["resolved_positions"] = state.get("resolved_positions", []) + resolved_now
         valid_resolved = [p for p in resolved_now if _pricing_valid(p)]
         if valid_resolved:
             _update_size_math(state, valid_resolved)
             _update_policy_math(state, valid_resolved)
+            shared_added = _record_legacy_positions_to_arena_shared(valid_resolved, now)
+            if shared_added:
+                _append_event("shared_learning_update", {"positions": shared_added, "source": "legacy"})
         _save_state(state)
 
     return {
         "resolved": len(resolved_now),
         "unresolved_due": unresolved_due,
+        "held_reviews": held_reviews,
         "pnl": round(sum(p.get("pnl", 0.0) for p in resolved_now), 4),
         "wins": sum(1 for p in resolved_now if p.get("win")),
         "losses": sum(1 for p in resolved_now if not p.get("win")),

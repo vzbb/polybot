@@ -16,18 +16,25 @@ from decimal import Decimal
 ROOT = Path(__file__).resolve().parents[2]
 LOG_DIR = ROOT / "logs"
 SIGNALS_DIR = ROOT / "signals_out"
+DATA_DIR = ROOT / "data"
+SCAN_ARCHIVE_DIR = DATA_DIR / "scan_archive"
 TRADE_LOG = ROOT / "trade_history.jsonl"
 SCALP_LOG = ROOT / "scalp_history.jsonl"
 CACHE_FILE = Path(os.path.expanduser("~/.hermes/polymarket_cache.json"))
+MARKET_TAPE_FILE = DATA_DIR / "market_tape.json"
 
 # Ensure directories exist
 LOG_DIR.mkdir(parents=True, exist_ok=True)
 SIGNALS_DIR.mkdir(parents=True, exist_ok=True)
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+SCAN_ARCHIVE_DIR.mkdir(parents=True, exist_ok=True)
 
 # ── Gamma API (free, no auth) ───────────────────────────────────
+GAMMA_MARKET_PAGE_LIMIT = int(os.environ.get("GAMMA_MARKET_PAGE_LIMIT", "100"))
+GAMMA_MARKET_SCAN_LIMIT = int(os.environ.get("GAMMA_MARKET_SCAN_LIMIT", "1500"))
 GAMMA_MARKETS_URL = (
     "https://gamma-api.polymarket.com/markets"
-    "?closed=false&limit=200&sort_by=volume"
+    f"?closed=false&limit={GAMMA_MARKET_PAGE_LIMIT}&sort_by=volume"
 )
 GAMMA_EVENTS_URL = "https://gamma-api.polymarket.com/events?closed=false&limit=50"
 
@@ -35,10 +42,15 @@ GAMMA_EVENTS_URL = "https://gamma-api.polymarket.com/events?closed=false&limit=5
 # Accessible via Mullvad VPN (Dublin IE). US API blocked.
 CLOB_HOST = "https://clob.polymarket.com"
 CLOB_CHAIN_ID = 137  # Polygon mainnet
-CLOB_SAMPLE_LIMIT = 80              # Top Gamma markets to enrich with CLOB midpoints
+CLOB_SAMPLE_LIMIT = int(os.environ.get("CLOB_SAMPLE_LIMIT", "1000"))  # Top Gamma markets to enrich with executable CLOB books
 CLOB_REQUEST_TIMEOUT = 4
 CLOB_MAX_WORKERS = 16
 CLOB_BOOK_DEPTH_LEVELS = 3          # Top book levels used for pressure imbalance
+
+# ── Market Data Retention ────────────────────────────────────────
+MARKET_TAPE_MAX_SAMPLES = int(os.environ.get("MARKET_TAPE_MAX_SAMPLES", "240"))
+MARKET_TAPE_MAX_MARKETS = int(os.environ.get("MARKET_TAPE_MAX_MARKETS", "2500"))
+SCAN_ARCHIVE_ENABLED = os.environ.get("SCAN_ARCHIVE_ENABLED", "1").strip().lower() not in {"0", "false", "no"}
 
 # ── Paper Trading Parameters ───────────────────────────────────
 BANKROLL = Decimal("60.0")          # Current bankroll target for this setup
@@ -59,7 +71,7 @@ PULSE_RESET_BANKROLL_FLOOR_USD = Decimal("5.0")
 VELOCITY_THRESHOLD = 0.03           # 3%+ price move
 PULSE_MOVE_THRESHOLD = 0.0005       # 0.05%+ relative move for pulse candidates
 PULSE_MIN_ABS_DELTA = 0.0005        # Ignore smaller-than-half-tick flicker
-PULSE_BOOK_PRESSURE_THRESHOLD = 0.18
+PULSE_BOOK_PRESSURE_THRESHOLD = 0.55
 LONGSHOT_MIN = Decimal("0.02")      # Longshot bottom
 LONGSHOT_MAX = Decimal("0.20")      # Longshot top
 FAVORITE_MIN = Decimal("0.80")      # Favorite lay bottom

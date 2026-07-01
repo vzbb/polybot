@@ -355,8 +355,15 @@ def do_plan() -> dict:
             f"Strategy '{summary['strategy_mode']}': "
             f"{summary.get('raw_trade_candidates', 0)} raw candidates -> "
             f"{summary.get('filtered_trades', commands['total_trades'])} trades "
-            f"(pace knob {summary.get('target_edge_per_min', 0)}%/min)"
+            f"(pace knob {summary.get('target_edge_per_min', 0)}%/min, "
+            f"shared blocked {summary.get('shared_blocked', 0)})"
         )
+        if summary.get("shared_blocked"):
+            log_event(
+                f"Shared learner vetoed {summary.get('shared_blocked', 0)} setup(s) "
+                f"from {summary.get('shared_learning_samples', 0)} samples "
+                f"(score floor {summary.get('shared_min_score', 0)})"
+            )
     if summary.get("pulse_profile"):
         log_event(
             f"Pulse profile: {summary['pulse_profile']} "
@@ -411,10 +418,12 @@ def run_cycle(save_plan: bool = True, dry_run: bool = False) -> dict:
     opened = learning["opened"].get("opened", 0)
     resolved = learning["resolved"].get("resolved", 0)
     unresolved_due = learning["resolved"].get("unresolved_due", 0)
-    if opened or resolved or unresolved_due:
+    held_reviews = learning["resolved"].get("held_reviews", 0)
+    if opened or resolved or unresolved_due or held_reviews:
         log_event(
             "Dry-run learner: "
             f"opened={opened}, resolved={resolved}, "
+            f"held={held_reviews}, "
             f"unresolved_due={unresolved_due}, "
             f"resolved_pnl=${learning['resolved'].get('pnl', 0):.4f}"
         )
@@ -465,6 +474,7 @@ def run_cycle(save_plan: bool = True, dry_run: bool = False) -> dict:
             "opened": opened,
             "resolved": resolved,
             "unresolved_due": unresolved_due,
+            "held_reviews": held_reviews,
         },
         "arena": {
             "profiles": arena.get("profile_count", 0),
